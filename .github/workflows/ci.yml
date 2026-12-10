@@ -191,9 +191,8 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"score={score}\n")
           PY
-      # Ratchet: a 1/8 round-robin shard on 2026-12-10 measured 69-78% on its
-      # completed subsets; 60 leaves margin for timeout mutants in a full run.
-      # Raise this as survivors are killed; never lower it to pass a red run.
+      # The full run on 2026-12-10 measured 50.03%; keep this gate red until
+      # tests catch enough survivors to meet the 60% target.
       - name: Enforce minimum mutation score
         if: always()
         env:
@@ -230,10 +229,14 @@ jobs:
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked
       - name: Run fuzz target parse_model (60s)
+        env:
+          RUSTUP_TOOLCHAIN: nightly-2026-03-08
         run: |
           cd crates/libsvm/fuzz
           cargo fuzz run parse_model -- -max_total_time=60
       - name: Run fuzz target parse_problem (60s)
+        env:
+          RUSTUP_TOOLCHAIN: nightly-2026-03-08
         run: |
           cd crates/libsvm/fuzz
           cargo fuzz run parse_problem -- -max_total_time=60
