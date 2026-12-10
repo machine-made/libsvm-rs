@@ -1,7 +1,7 @@
 {
   "numeric_divergences": [],
   "expected_numeric_failures": 0,
-  "serialization_limitations": [
+  "resolved_serialization_findings": [
     {
       "id": "text-integer-trailing-zero",
       "case_ids": [
@@ -11,7 +11,7 @@
       "measured_max_ulp": 15304732990016397,
       "cause": "Gfmt fixed notation trims trailing zeros even when no decimal point exists; 95859256024578960 becomes 9585925602457896.",
       "scope": "Library text formatter, not in-memory prediction arithmetic. The full-precision driver uses independent formatting; corrected capture matches C at zero ULP.",
-      "status": "Unfixed in library source; source changes restricted to C operation-order fixes."
+      "status": "Fixed in the library Gfmt fixed-notation path; covered by fixed_g_format_keeps_integer_trailing_zeros. The in-memory parity report still does not measure text serialization."
     }
   ]
 }

@@ -118,7 +118,11 @@ impl fmt::Display for Gfmt {
                     .ok_or(fmt::Error)?
             };
             let s = format!("{v:.decimal_places$}");
-            let s = s.trim_end_matches('0').trim_end_matches('.');
+            let s = if s.contains('.') {
+                s.trim_end_matches('0').trim_end_matches('.')
+            } else {
+                &s
+            };
             write!(f, "{s}")
         }
     }
@@ -1567,6 +1571,14 @@ mod tests {
     use super::*;
     use std::fmt::Write;
     use std::path::PathBuf;
+
+    #[test]
+    fn fixed_g_format_keeps_integer_trailing_zeros() {
+        assert_eq!(format_17g(95_859_256_024_578_960.0), "95859256024578960");
+        assert_eq!(format_g(1000.0), "1000");
+        assert_eq!(format_17g(1000.5), "1000.5");
+        assert_eq!(format_17g(-0.0), "-0");
+    }
 
     #[test]
     fn read_line_capped_rejects_byte_count_overflow() {

@@ -37,5 +37,6 @@ The C optimization spread must be zero before the Rust comparison can pass.
 historical warning tolerances do not relax this gate.
 
 The driver does not use the library text formatter: the initial measurement
-exposed integer trailing-zero loss there. The driver tests round-trip bits,
+exposed integer trailing-zero loss there, now covered by a library regression
+test. The driver tests round-trip bits,
 including integer powers of ten, subnormals, and signed zero.

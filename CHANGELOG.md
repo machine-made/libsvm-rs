@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Full-precision model and prediction drivers compare seven output classes against pinned C LIBSVM v337. The Linux x86-64 run matches 6,388,950 values at zero ULP; C builds at `-O0` and `-O2` with `-ffp-contract=off` also match. Per-class tolerances and capture precision are explicit.
-- Recorded the library text formatter's integer trailing-zero defect, which the in-memory parity capture bypasses.
 
 - The crate contract records input rules, errors, determinism, features, and parity limits; a thread test compares training, prediction, and cross-validation bits
 - `CONTRIBUTING.md` records the pull-request gates and the parity command
@@ -31,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - GitHub issues are enabled again. `NOTICE` points bug reports and ideas to the issue tracker. `NOTICE` and `SECURITY.md` keep vulnerability reports on the private advisory form.
 
 ### Fixed
+
+- The library text formatter now preserves integer trailing zeros in fixed notation.
 
 - Tied prediction votes now choose the first class with the largest count, as in C LIBSVM. A one-member class now draws one random value during shuffling, as in C. This changes later stratified cross-validation folds for problems with such a class.
 

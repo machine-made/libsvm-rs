@@ -1,5 +1,5 @@
 {
-  "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.43",
+  "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
   "upstream": {
     "project": "libsvm",
     "upstream_url": "https://github.com/cjlin1/libsvm.git",

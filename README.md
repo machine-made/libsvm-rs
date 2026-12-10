@@ -88,9 +88,8 @@ or inputs. The committed `reference/differential_report.md` is macOS history;
 its warning tolerances do not decide these ULP claims. See
 [report authority](reference/tolerance_policy.md).
 
-The library's text formatter has a known integer trailing-zero defect; this
-report bypasses it and does not prove text serialization parity. See
-[the recorded limitation](parity/divergences.json).
+The library's fixed-notation formatter now preserves integer trailing zeros.
+This report bypasses text serialization and does not prove serialization parity.
 
 ## Security Considerations
 
@@ -495,7 +494,7 @@ Coverage metrics: 93.24% line coverage, 94.35% function coverage (library crate)
 
 ## Known Limitations
 
-1. **Measured parity scope**: On Linux x86-64 against C LIBSVM v337, the full-precision report records zero ULP in all seven output classes across 392 trained models (241 configurations), with 6,388,950 compared values. This covers the captured in-memory outputs, not all inputs, platforms, cross-validation internals, one-class probability training, or text serialization. The library formatter can remove integer trailing zeros; see [the recorded limitation](parity/divergences.json).
+1. **Measured parity scope**: On Linux x86-64 against C LIBSVM v337, the full-precision report records zero ULP in all seven output classes across 392 trained models (241 configurations), with 6,388,950 compared values. This covers the captured in-memory outputs, not all inputs, platforms, cross-validation internals, one-class probability training, or text serialization.
 2. **No GPU support**: All computation is CPU-based.
 3. **No incremental/online learning**: Full retraining required for new data (same as upstream LIBSVM).
 4. **Precomputed kernels require full matrix**: The full n×n kernel matrix must be provided in memory.
