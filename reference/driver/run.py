@@ -76,7 +76,8 @@ def main():
                'builds': ['-O0 -ffp-contract=off', '-O2 -ffp-contract=off'],
                'precision': '%.17g (round-trip binary64)', 'cases': cases,
                'omitted_suite_cases': omitted, 'classes': spread, 'pass': passed}
-    Path('reference/spread.json').write_text(json.dumps(payload, indent=2) + '\n')
+    spread_path = Path('reference/spread.json') if os.environ.get('DIFF_SCOPE', 'full') == 'full' else work / 'spread-quick.json'
+    spread_path.write_text(json.dumps(payload, indent=2) + '\n')
     if not passed:
         raise SystemExit('C optimization spread is nonzero; investigate before claiming parity')
 

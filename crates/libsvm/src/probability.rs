@@ -808,12 +808,45 @@ mod tests {
     }
 
     #[test]
+    fn sigmoid_predict_matches_logistic_values_on_both_branches() {
+        let expected_positive = 1.0 / (1.0 + 2.0_f64.exp());
+        let expected_negative = 1.0 / (1.0 + (-2.0_f64).exp());
+        assert!((sigmoid_predict(2.0, 1.0, 0.0) - expected_positive).abs() < 1e-15);
+        assert!((sigmoid_predict(-2.0, 1.0, 0.0) - expected_negative).abs() < 1e-15);
+    }
+
+    #[test]
     fn sigmoid_train_basic() {
         let dec = vec![1.0, 2.0, -1.0, -2.0, 0.5];
         let lab = vec![1.0, 1.0, -1.0, -1.0, 1.0];
         let (a, b) = sigmoid_train(&dec, &lab);
         assert!(a.is_finite());
         assert!(b.is_finite());
+    }
+
+    #[test]
+    fn sigmoid_train_matches_libsvm_on_noisy_labels() {
+        // Values from vendor/libsvm/svm.cpp, including mixed labels on both
+        // sides of the decision boundary and an imbalanced second case.
+        let cases: &[(&[f64], &[f64], f64, f64)] = &[
+            (
+                &[-3.0, -1.2, -0.4, 0.2, 0.7, 1.5, 3.0],
+                &[-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, 1.0],
+                -0.602_827_546_750_583_7,
+                -0.230_290_029_269_591_8,
+            ),
+            (
+                &[-5.0, -2.0, -1.0, 0.0, 0.1, 0.2, 1.0, 3.0, 8.0],
+                &[-1.0, -1.0, -1.0, -1.0, 1.0, -1.0, 1.0, 1.0, 1.0],
+                -0.389_088_611_647_178_23,
+                0.363_968_351_589_952_33,
+            ),
+        ];
+        for &(decisions, labels, expected_a, expected_b) in cases {
+            let (a, b) = sigmoid_train(decisions, labels);
+            assert!((a - expected_a).abs() < 1e-12, "A: {a} vs {expected_a}");
+            assert!((b - expected_b).abs() < 1e-12, "B: {b} vs {expected_b}");
+        }
     }
 
     #[test]
@@ -838,12 +871,37 @@ mod tests {
     }
 
     #[test]
+    fn multiclass_probability_matches_libsvm_for_asymmetric_pairs() {
+        // Independent result from vendor/libsvm/svm.cpp for four classes.
+        let pairwise = vec![
+            vec![0.0, 0.8, 0.35, 0.65],
+            vec![0.2, 0.0, 0.6, 0.9],
+            vec![0.65, 0.4, 0.0, 0.25],
+            vec![0.35, 0.1, 0.75, 0.0],
+        ];
+        let expected = [
+            0.348_470_494_236_077_4,
+            0.248_489_300_578_817_46,
+            0.233_974_254_596_478_9,
+            0.169_065_950_588_626_14,
+        ];
+        let mut actual = [0.0; 4];
+        multiclass_probability(4, &pairwise, &mut actual);
+        for (&actual, &expected) in actual.iter().zip(&expected) {
+            assert!((actual - expected).abs() < 1e-12, "{actual} vs {expected}");
+        }
+    }
+
+    #[test]
     fn predict_one_class_prob_boundaries() {
         let marks = vec![-0.9, -0.7, -0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.7, 0.9];
         assert!((predict_one_class_probability(&marks, -1.0) - 0.001).abs() < 1e-10);
         assert!((predict_one_class_probability(&marks, 1.0) - 0.999).abs() < 1e-10);
         let mid = predict_one_class_probability(&marks, 0.0);
         assert!(mid > 0.0 && mid < 1.0);
+        assert!((predict_one_class_probability(&marks, -0.9) - 0.1).abs() < 1e-12);
+        assert!((predict_one_class_probability(&marks, -0.7) - 0.2).abs() < 1e-12);
+        assert!((predict_one_class_probability(&marks, 0.7) - 0.9).abs() < 1e-12);
     }
 
     #[test]

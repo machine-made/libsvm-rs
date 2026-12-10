@@ -19,7 +19,18 @@ for level in 0 2; do
     c++ -std=c++11 -O"$level" -ffp-contract=off -I "$src" \
         reference/driver/capture.cpp "$src/svm.cpp" -o "$out/c-O$level"
 done
-cargo build --locked --release -p libsvm-rs
+libdirs="$(cargo build --locked --release -p libsvm-rs --message-format=json | python3 -c '
+import json, os, sys
+messages = (json.loads(line) for line in sys.stdin)
+print("\n".join(sorted({os.path.dirname(filename) for message in messages
+                        if message["reason"] == "compiler-artifact"
+                        for filename in message["filenames"]
+                        if filename.endswith((".rlib", ".so"))})))
+')"
+search=()
+while IFS= read -r dir; do
+    [[ -n "$dir" ]] && search+=(-L "dependency=$dir")
+done <<< "$libdirs"
 target_dir="$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
 release_dir="$target_dir/release"
 # Reuse the Rust CLI parser without changing production source or Cargo files.
@@ -35,9 +46,9 @@ Path('.tmp/parity_driver/train.rs').write_text(source)
 PY
 rustc --edition=2024 -O .tmp/parity_driver/train.rs \
     --extern "libsvm_rs=$release_dir/liblibsvm_rs.rlib" \
-    -L "dependency=$release_dir/deps" -o "$out/rust"
+    "${search[@]}" -o "$out/rust"
 
 rustc --edition=2024 --test reference/driver/capture.rs \
     --extern "libsvm_rs=$release_dir/liblibsvm_rs.rlib" \
-    -L "dependency=$release_dir/deps" -o "$out/format-test"
+    "${search[@]}" -o "$out/format-test"
 "$out/format-test"

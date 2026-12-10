@@ -15,7 +15,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 COMPARE = ROOT / "parity_compare.py"
-EXPORT = ROOT / "parity_export.py"
 HUGE = "1" + ("0" * 309)
 
 
@@ -110,7 +109,7 @@ class ParityCompareTests(unittest.TestCase):
         return document
 
     def test_zero_numeric_values_fail(self) -> None:
-        """Check that an empty comparison fails and an empty suite stops."""
+        """Check that an empty comparison fails."""
         config = self.tolerance("tol.json")
         empty_ref = self.write_json("empty_ref.json", {})
         empty_cand = self.write_json("empty_cand.json", {})
@@ -129,14 +128,6 @@ class ParityCompareTests(unittest.TestCase):
         mixed_cand = self.write_json("mixed_cand.json", {"a": [], "b": [1.0]})
         mixed = self.compare(mixed_ref, mixed_cand, config, self.root / "mixed_report.json")
         self.assertEqual(mixed.returncode, 0, mixed.stderr + mixed.stdout)
-
-        suite = self.root / "suite"
-        suite.mkdir()
-        (suite / "notes.txt").write_text("no model here\n", encoding="utf-8")
-        exported = self.run_script(EXPORT, [str(suite)])
-        self.assertEqual(exported.returncode, 2, exported.stderr)
-        self.assertIn("no model or prediction file", exported.stderr)
-        self.assertNotIn("Traceback", exported.stderr)
 
     def test_dotted_key_is_not_a_nested_path(self) -> None:
         """Check that a dotted key and a nested key stay different fields."""

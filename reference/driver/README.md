@@ -26,8 +26,10 @@ The seven arrays contain:
 - `probabilities`: probability prediction label followed by class probabilities
   for each input. SVR returns only its prediction; its Laplace scale is in probA.
 
-`run.py` requires every output class, rejects malformed/nonfinite captures, and
-records each included model and omitted suite case in `reference/spread.json`.
+`run.py` requires every output class and rejects malformed/nonfinite captures.
+Full runs record each included model and omitted suite case in
+`reference/spread.json`; quick runs write `.tmp/parity_driver/spread-quick.json`
+so they preserve the full-scope evidence.
 Cross-validation accuracy remains a separate CLI suite check at `%g`; it is not
 a full-precision prediction measurement. One-class probability training is not
 in the existing suite's probability branch. No claim covers that branch.
