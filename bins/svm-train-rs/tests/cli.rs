@@ -128,10 +128,23 @@ fn regression_probability_matches_libsvm_reference_model() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        fs::read_to_string(model_path).unwrap(),
-        "svm_type epsilon_svr\nkernel_type linear\nnr_class 2\ntotal_sv 4\nrho 0.01162363962744291\nprobA 0.27311474116086182\nSV\n0.59815102956773325 1:0.1 2:1.3 \n0.23594444169633061 1:0.8 2:0.9 \n-2 1:-0.9 2:-0.7 \n1.1659045287359362 1:-1.5 2:-1.6 \n"
-    );
+    let actual = fs::read_to_string(model_path).unwrap();
+    let expected = "svm_type epsilon_svr\nkernel_type linear\nnr_class 2\ntotal_sv 4\nrho 0.01162363962744291\nprobA 0.27311474116086182\nSV\n0.59815102956773325 1:0.1 2:1.3 \n0.23594444169633061 1:0.8 2:0.9 \n-2 1:-0.9 2:-0.7 \n1.1659045287359362 1:-1.5 2:-1.6 \n";
+    let actual_lines: Vec<_> = actual.lines().collect();
+    let expected_lines: Vec<_> = expected.lines().collect();
+    assert_eq!(actual_lines.len(), expected_lines.len());
+    for (actual_line, expected_line) in actual_lines.iter().zip(expected_lines) {
+        if expected_line.starts_with("probA ") {
+            let prob_a: f64 = actual_line.strip_prefix("probA ").unwrap().parse().unwrap();
+            assert!(prob_a.is_finite() && prob_a > 0.0);
+            // Linux uses the same glibc random sequence as the C reference.
+            // Other platforms use different cross-validation fold sequences.
+            #[cfg(target_os = "linux")]
+            assert_eq!(*actual_line, expected_line);
+        } else {
+            assert_eq!(*actual_line, expected_line);
+        }
+    }
 }
 
 #[test]

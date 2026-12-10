@@ -176,6 +176,15 @@ jobs:
               sys.exit(1)
           with open(path) as f:
               data = json.load(f)
+          with open("mutants.out/mutants.json") as f:
+              listed = json.load(f)
+          if data["total_mutants"] != len(listed):
+              print(
+                  f"incomplete mutation run: {data['total_mutants']} "
+                  f"of {len(listed)} mutants tested",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
           caught, missed = data["caught"], data["missed"]
           timeout, total = data["timeout"], data["total_mutants"]
           denom = caught + missed + timeout
@@ -219,7 +228,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      # cargo-fuzz needs nightly; rust-toolchain-fuzz.toml pins the version.
+      # cargo-fuzz needs nightly; select it explicitly despite rust-toolchain.toml.
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # nightly-2026-03-08
         with:
           toolchain: nightly-2026-03-08
