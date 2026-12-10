@@ -13,7 +13,7 @@ Run the same commands on your machine before you open the pull request.
 
 ```
 # CI MSRV job
-cargo +1.85.0 check --locked --all-features
+cargo +1.85.0 build --locked --all-features
 
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
