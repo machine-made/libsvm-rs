@@ -20,6 +20,40 @@ HUGE = "1" + ("0" * 309)
 
 
 class ParityCompareTests(unittest.TestCase):
+    def test_full_precision_class_contract(self) -> None:
+        config = ROOT.parent / "parity/tolerances.json"
+        classes = json.loads(config.read_text())["classes"]
+        ref = {key: {"case": [1.0]} for key in classes}
+        candidate = json.loads(json.dumps(ref))
+        candidate["probabilities"]["case"] = [math.nextafter(1.0, math.inf)]
+        report = self.root / "report.json"
+        result = self.compare(self.write_json("ref.json", ref),
+                              self.write_json("cand.json", candidate), config, report)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        data = self.load_report(report)
+        self.assertEqual(data["summary"]["fields_failed"], 1)
+        for key in classes:
+            broken = json.loads(config.read_text())
+            del broken["classes"][key]
+            result = self.compare(self.root / "ref.json", self.root / "cand.json",
+                                  self.write_json("broken.json", broken), report)
+            self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_driver_capture_preserves_precision_and_rejects_missing_class(self) -> None:
+        import importlib.util
+        driver = ROOT.parent / "reference/driver/run.py"
+        spec = importlib.util.spec_from_file_location("capture_driver", driver)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        value = math.nextafter(1.0, math.inf)
+        payload = {key: [value] for key in module.CLASSES}
+        path = self.write_json("capture.json", payload)
+        self.assertEqual(module.read_capture(path)["support_vector_values"], [value])
+        del payload["probabilities"]
+        path = self.write_json("capture.json", payload)
+        with self.assertRaises(ValueError):
+            module.read_capture(path)
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)

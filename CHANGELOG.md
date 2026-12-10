@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Full-precision model and prediction drivers compare seven output classes against pinned C LIBSVM v337. The Linux x86-64 run matches 6,388,950 values at zero ULP; C builds at `-O0` and `-O2` with `-ffp-contract=off` also match. Per-class tolerances and capture precision are explicit.
+- Recorded the library text formatter's integer trailing-zero defect, which the in-memory parity capture bypasses.
+
 - The crate contract records input rules, errors, determinism, features, and parity limits; a thread test compares training, prediction, and cross-validation bits
 - `CONTRIBUTING.md` records the pull-request gates and the parity command
 - `scripts/parity_ulp.sh` compared the printed outputs of the C tool and the Rust tool. On Linux x86-64, against LIBSVM 3.37, every compared value matched. The script compared header values, coefficients and predictions at full precision (`%.17g`). The script compared probabilities at the printed precision (`%g`). The script compared support-vector rows at the printed precision (`%.8g`).

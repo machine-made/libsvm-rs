@@ -560,8 +560,8 @@ impl<'a> Solver<'a> {
                         clippy::indexing_slicing,
                         reason = "j stays below l, rows_active checked g, and q_i was cut to l"
                     )]
-                    for j in active_size..l {
-                        self.g[j] += alpha_i * f64::from(q_i[j]);
+                    for (j, &q_ij) in q_i.iter().enumerate().skip(active_size) {
+                        self.g[j] += alpha_i * f64::from(q_ij);
                     }
                 }
             }

@@ -23,7 +23,7 @@ from typing import Any, NoReturn
 
 VERSION = 1
 FAILURE_CAP = 10
-TOLERANCE_KEYS = {"rtol", "atol", "ulp", "reason", "precision", "signed_zero"}
+TOLERANCE_KEYS = {"rtol", "atol", "ulp", "reason", "precision", "signed_zero", "kind", "value"}
 SPECIAL = {
     "nan": math.nan,
     "infinity": math.inf,
@@ -254,6 +254,12 @@ def parse_tolerance(raw: object, where: str) -> Tolerance:
             f"The tolerance {where} has unknown keys {unknown}. "
             f"Use only {sorted(TOLERANCE_KEYS)}."
         )
+    if "kind" in raw or "value" in raw:
+        if raw.get("kind") != "ulp" or type(raw.get("value")) is not int or raw["value"] < 0:
+            reject(f"The tolerance {where} requires kind=ulp and a nonnegative integer value.")
+        if any(key in raw for key in ("ulp", "rtol", "atol")):
+            reject(f"The tolerance {where} mixes kind/value with legacy tolerance keys.")
+        raw = {key: value for key, value in raw.items() if key not in ("kind", "value")} | {"ulp": raw["value"]}
     reason = raw.get("reason")
     if not isinstance(reason, str) or not reason.strip():
         reject(
@@ -308,6 +314,15 @@ def parse_config(document: object) -> tuple[Tolerance | None, dict[str, Toleranc
             'The tolerance file must be an object with "default" or "fields". '
             "Fix the file and run the compare again."
         )
+    if "classes" in document:
+        if set(document) - {"classes", "comment"}:
+            reject("Class tolerances cannot be mixed with legacy configuration.")
+        classes = document["classes"]
+        expected = {"header_floats", "sv_coef", "support_vector_values", "decision_values",
+                    "plain_predictions", "probabilities", "labels_counts"}
+        if not isinstance(classes, dict) or set(classes) != expected:
+            reject("The tolerance file must name every output class exactly once.")
+        return None, {name: parse_tolerance(raw, f"classes.{name}") for name, raw in classes.items()}
     unknown = sorted(set(document) - {"default", "fields", "comment"})
     if unknown:
         reject(
@@ -533,6 +548,15 @@ def measure(
     default, named = parse_config(cfg_doc)
     ref = collect_fields(ref_doc, "reference")
     cand = collect_fields(cand_doc, "candidate")
+    if isinstance(cfg_doc, dict) and "classes" in cfg_doc:
+        classes = named
+        unknown = {name.split(".", 1)[0] for name in ref} - set(classes)
+        if unknown:
+            reject(f"Output classes lack tolerances: {sorted(unknown)}")
+        missing = set(classes) - {name.split(".", 1)[0] for name in ref}
+        if missing:
+            reject(f"Output classes lack measurements: {sorted(missing)}")
+        named = {name: classes[name.split(".", 1)[0]] for name in ref}
     unused = sorted(set(named) - set(ref))
     if unused:
         reject(
