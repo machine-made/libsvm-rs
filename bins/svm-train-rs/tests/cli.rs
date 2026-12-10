@@ -13,6 +13,7 @@ mod cli_flag_helpers;
 use cli_flag_helpers::shuffle_flag_chunks;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+const REFERENCE_INPUT: &str = "1 1:0.1 2:1.3\n1 1:0.5 2:1.6\n1 1:0.8 2:0.9\n1 1:1.2 2:1.2\n-1 1:-0.4 2:-1.1\n-1 1:-0.9 2:-0.7\n-1 1:-1.5 2:-1.6\n-1 1:-1.2 2:-1.0\n";
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -83,6 +84,77 @@ fn training_writes_model_file() {
     let content = fs::read_to_string(&model_path).unwrap();
     assert!(content.contains("svm_type"));
     assert!(content.contains("SV"));
+}
+
+#[test]
+fn polynomial_training_matches_libsvm_reference_model() {
+    // Expected model comes from vendor/libsvm/svm-train with the same options.
+    // The data exercises weighted classes, a polynomial kernel, and shrinking off.
+    let dir = unique_tmp_dir("svm-train-reference");
+    let data_path = dir.join("input");
+    let model_path = dir.join("model");
+    fs::write(&data_path, REFERENCE_INPUT).unwrap();
+
+    let output = Command::new(bin_path())
+        .args([
+            "-q", "-t", "1", "-d", "2", "-g", "0.5", "-r", "0.2", "-c", "2", "-e", "0.0001", "-h",
+            "0", "-w1", "1.5",
+        ])
+        .arg(&data_path)
+        .arg(&model_path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(model_path).unwrap(),
+        "svm_type c_svc\nkernel_type polynomial\ndegree 2\ngamma 0.5\ncoef0 0.20000000000000001\nnr_class 2\ntotal_sv 4\nrho 0.12816274702894895\nlabel 1 -1\nnr_sv 2 2\nSV\n0.47615121431800317 1:0.1 2:1.3 \n1.4180701117783066 1:0.8 2:0.9 \n-0.97579265781435742 1:-0.4 2:-1.1 \n-0.91842866828195246 1:-0.9 2:-0.7 \n"
+    );
+}
+
+#[test]
+fn regression_probability_matches_libsvm_reference_model() {
+    // Expected model comes from vendor/libsvm/svm-train with the same options.
+    let dir = unique_tmp_dir("svm-train-svr-reference");
+    let data_path = dir.join("input");
+    let model_path = dir.join("model");
+    fs::write(&data_path, REFERENCE_INPUT).unwrap();
+
+    let output = Command::new(bin_path())
+        .args([
+            "-q", "-s", "3", "-t", "0", "-c", "2", "-p", "0.3", "-b", "1",
+        ])
+        .arg(&data_path)
+        .arg(&model_path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(model_path).unwrap(),
+        "svm_type epsilon_svr\nkernel_type linear\nnr_class 2\ntotal_sv 4\nrho 0.01162363962744291\nprobA 0.27311474116086182\nSV\n0.59815102956773325 1:0.1 2:1.3 \n0.23594444169633061 1:0.8 2:0.9 \n-2 1:-0.9 2:-0.7 \n1.1659045287359362 1:-1.5 2:-1.6 \n"
+    );
+}
+
+#[test]
+fn nu_svc_sigmoid_matches_libsvm_reference_model() {
+    // Expected model comes from vendor/libsvm/svm-train with the same options.
+    let dir = unique_tmp_dir("svm-train-nu-reference");
+    let data_path = dir.join("input");
+    let model_path = dir.join("model");
+    fs::write(&data_path, REFERENCE_INPUT).unwrap();
+
+    let output = Command::new(bin_path())
+        .args([
+            "-q", "-s", "1", "-n", "0.3", "-t", "3", "-g", "0.5", "-r", "0.2",
+        ])
+        .arg(&data_path)
+        .arg(&model_path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(model_path).unwrap(),
+        "svm_type nu_svc\nkernel_type sigmoid\ngamma 0.5\ncoef0 0.20000000000000001\nnr_class 2\ntotal_sv 4\nrho -0.0034400750026804855\nlabel 1 -1\nnr_sv 2 2\nSV\n0.73772074149517419 1:0.1 2:1.3 \n0.14754414829903481 1:0.8 2:0.9 \n-0.14754414829903481 1:-0.4 2:-1.1 \n-0.73772074149517419 1:-0.9 2:-0.7 \n"
+    );
 }
 
 #[test]
