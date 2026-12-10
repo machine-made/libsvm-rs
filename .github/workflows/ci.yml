@@ -144,6 +144,134 @@ jobs:
             .tmp/parity_quick_diff.txt
             .tmp/differential_report.md
           if-no-files-found: ignore
+  mutants:
+    name: Mutation Testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - name: Build C reference tools
+        run: make -C vendor/libsvm
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked
+      # cargo-mutants exits 2 when a mutant survives, so the score steps below
+      # report the result and enforce the ratchet instead of failing here.
+      - name: Run cargo-mutants
+        id: mutants
+        continue-on-error: true
+        run: cargo mutants --workspace --all-features --cargo-arg=--locked --jobs 4
+      - name: Report mutation score
+        if: always()
+        id: score
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          path = "mutants.out/outcomes.json"
+          if not os.path.exists(path):
+              print(f"missing {path}; cargo-mutants did not run", file=sys.stderr)
+              sys.exit(1)
+          with open(path) as f:
+              data = json.load(f)
+          with open("mutants.out/mutants.json") as f:
+              listed = json.load(f)
+          if data["total_mutants"] != len(listed):
+              print(
+                  f"incomplete mutation run: {data['total_mutants']} "
+                  f"of {len(listed)} mutants tested",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          caught, missed = data["caught"], data["missed"]
+          timeout, total = data["timeout"], data["total_mutants"]
+          denom = caught + missed + timeout
+          score = round(100.0 * caught / denom, 2) if denom else 0.0
+          line = (
+              f"Mutation score: {score}% "
+              f"(caught={caught}, missed={missed}, timeout={timeout}, "
+              f"unviable={data['unviable']}, total={total})"
+          )
+          print(line)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(line + "\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"score={score}\n")
+          PY
+      # The full run on 2026-12-10 measured 50.03%; keep this gate red until
+      # tests catch enough survivors to meet the 60% target.
+      - name: Enforce minimum mutation score
+        if: always()
+        env:
+          SCORE: ${{ steps.score.outputs.score }}
+          MINIMUM: "60"
+        run: |
+          test -n "$SCORE" || { echo "no mutation score reported"; exit 1; }
+          awk -v s="$SCORE" -v m="$MINIMUM" 'BEGIN { exit !(s >= m) }' \
+            || { echo "mutation score ${SCORE}% is below minimum ${MINIMUM}%"; exit 1; }
+          echo "mutation score ${SCORE}% >= minimum ${MINIMUM}%"
+      - name: Upload mutation output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mutants-out
+          path: mutants.out/
+          if-no-files-found: ignore
+
+  fuzz:
+    name: Fuzz (parse_model, parse_problem)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # cargo-fuzz needs nightly; select it explicitly despite rust-toolchain.toml.
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # nightly-2026-03-08
+        with:
+          toolchain: nightly-2026-03-08
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          key: fuzz
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Run fuzz target parse_model (60s)
+        env:
+          RUSTUP_TOOLCHAIN: nightly-2026-03-08
+        run: |
+          cd crates/libsvm/fuzz
+          cargo fuzz run parse_model -- -max_total_time=60
+      - name: Run fuzz target parse_problem (60s)
+        env:
+          RUSTUP_TOOLCHAIN: nightly-2026-03-08
+        run: |
+          cd crates/libsvm/fuzz
+          cargo fuzz run parse_problem -- -max_total_time=60
+      - name: Upload fuzz crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: crates/libsvm/fuzz/artifacts/
+          if-no-files-found: ignore
+
+  semver-checks:
+    name: SemVer Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+      - name: Install cargo-semver-checks
+        run: cargo install cargo-semver-checks --locked
+      - name: Run cargo-semver-checks
+        run: cargo semver-checks check-release --all-features
 
   msrv:
     name: MSRV (1.85.0)
@@ -156,7 +284,7 @@ jobs:
         with:
           toolchain: 1.85.0
       # rust-toolchain.toml overrides the toolchain that the action sets as default.
-      - run: cargo +1.85.0 check --locked --all-features
+      - run: cargo +1.85.0 build --locked --all-features
 
   supply-chain:
     name: Supply chain policy

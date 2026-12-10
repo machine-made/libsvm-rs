@@ -103,6 +103,48 @@ fn save_then_restore_produces_same_scaled_output() {
 }
 
 #[test]
+fn sparse_scaling_matches_libsvm_reference_output_and_parameters() {
+    // Expected output and parameter file come from vendor/libsvm/svm-scale.
+    // The input exercises implicit zeroes, y scaling, and nondefault x bounds.
+    let dir = unique_tmp_dir("svm-scale-reference");
+    let data_path = dir.join("input.scale");
+    let scale_path = dir.join("reference.params");
+    fs::write(&data_path, "3 1:2 3:6\n-2 2:4 3:-2\n0 1:-1 2:8\n").unwrap();
+
+    let output = Command::new(bin_path())
+        .args(["-l", "-2", "-u", "3", "-y", "-1", "1", "-s"])
+        .arg(&scale_path)
+        .arg(&data_path)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8(output.stderr).unwrap()
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "1 1:3 2:-2 3:3 \n-1 1:-0.333333 2:0.5 3:-2 \n-0.19999999999999996 1:-2 2:3 3:-0.75 \n"
+    );
+    assert_eq!(
+        fs::read_to_string(&scale_path).unwrap(),
+        "y\n-1 1\n-2 3\nx\n-2 3\n1 -1 2\n2 0 8\n3 -2 6\n"
+    );
+
+    let restored = Command::new(bin_path())
+        .arg("-r")
+        .arg(&scale_path)
+        .arg(&data_path)
+        .output()
+        .unwrap();
+    assert!(restored.status.success());
+    assert_eq!(
+        String::from_utf8(restored.stdout).unwrap(),
+        "1 1:3 2:-2 3:3 \n-1 1:-0.333333 2:0.5 3:-2 \n-0.19999999999999996 1:-2 2:3 3:-0.75 \n"
+    );
+}
+
+#[test]
 fn scaling_emits_non_empty_output() {
     let output = Command::new(bin_path())
         .arg(data_file("heart_scale"))

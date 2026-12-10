@@ -99,8 +99,8 @@ jobs:
         run: |
           VERSION="${REF_NAME#v}"
           awk -v ver="$VERSION" '
-            index($0, "## [" ver "]") == 1 { found=1; next }
-            /^## \[/ { if (found) exit }
+            $0 == "## " ver { found=1; next }
+            /^## / { if (found) exit }
             found { print }
           ' CHANGELOG.md > RELEASE_NOTES.md
           if [ ! -s RELEASE_NOTES.md ]; then
