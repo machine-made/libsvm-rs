@@ -1,10 +1,54 @@
 {
   "comment": "SPDX-License-Identifier: BSD-3-Clause",
-  "default": {
-    "rtol": 0,
-    "atol": 0,
-    "precision": "f64",
-    "signed_zero": "strict",
-    "reason": "Measurement run: report the exact distance to the C original"
+  "classes": {
+    "header_floats": {
+      "kind": "ulp",
+      "value": 0,
+      "reason": "Bit-equal: same operations in the same order; C optimization spread is checked in reference/spread.json.",
+      "precision": "f64",
+      "signed_zero": "strict"
+    },
+    "sv_coef": {
+      "kind": "ulp",
+      "value": 0,
+      "reason": "Bit-equal: same operations in the same order; C optimization spread is checked in reference/spread.json.",
+      "precision": "f64",
+      "signed_zero": "strict"
+    },
+    "support_vector_values": {
+      "kind": "ulp",
+      "value": 0,
+      "reason": "Bit-equal: same operations in the same order; C optimization spread is checked in reference/spread.json.",
+      "precision": "f64",
+      "signed_zero": "strict"
+    },
+    "decision_values": {
+      "kind": "ulp",
+      "value": 0,
+      "reason": "Bit-equal: same operations in the same order; C optimization spread is checked in reference/spread.json.",
+      "precision": "f64",
+      "signed_zero": "strict"
+    },
+    "plain_predictions": {
+      "kind": "ulp",
+      "value": 0,
+      "reason": "Bit-equal: same operations in the same order; C optimization spread is checked in reference/spread.json.",
+      "precision": "f64",
+      "signed_zero": "strict"
+    },
+    "probabilities": {
+      "kind": "ulp",
+      "value": 0,
+      "reason": "Bit-equal: same operations in the same order; C optimization spread is checked in reference/spread.json.",
+      "precision": "f64",
+      "signed_zero": "strict"
+    },
+    "labels_counts": {
+      "kind": "ulp",
+      "value": 0,
+      "reason": "Bit-equal: same operations in the same order; C optimization spread is checked in reference/spread.json.",
+      "precision": "f64",
+      "signed_zero": "strict"
+    }
   }
 }

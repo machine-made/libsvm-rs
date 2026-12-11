@@ -4,6 +4,20 @@ Date: 2026-02-11
 Policy ID: `differential-v3`
 Applies to: `scripts/run_differential_suite.py`
 
+## Authority of the reports
+
+The ULP report (`parity/parity_ulp.json`) decides full-precision numerical
+claims for the cases and platform it records. Its class tolerances are in
+`parity/tolerances.json`; `reference/spread.json` records the C optimization
+spread. The drivers inspect trained models before rounded text serialization.
+A failed ULP report is not made passing by this suite's warning thresholds.
+
+The `differential-v3` rules below apply only to the stock CLI compatibility
+suite, including its rounded model and prediction files and cross-validation
+accuracy. They do not establish binary64 identity. The committed
+`reference/differential_report.md` and `reference/differential_results.json`
+are macOS history; their counts must not be combined with a Linux ULP run.
+
 ## Purpose
 
 Define auditable comparison rules for Rust-vs-C LIBSVM differential verification.

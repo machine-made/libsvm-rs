@@ -1,0 +1,25 @@
+[tasks.check]
+description = "Run the native CI lint, test, reference, and quick parity checks"
+env = { RUSTFLAGS = "-D warnings", RAYON_NUM_THREADS = "2", CARGO_BUILD_JOBS = "2", OMP_NUM_THREADS = "2", CXX = "g++ -march=x86-64 -ffp-contract=off" }
+run = '''
+set -euo pipefail
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+make -C vendor/libsvm
+cargo build --locked --all-targets --all-features
+cargo test --locked --all-features --verbose
+cargo test --locked --features rayon
+cargo test --locked --no-default-features
+python3 -m unittest discover -s scripts -p 'test_*.py'
+bash scripts/check_libsvm_reference_lock.sh
+cargo build --release --locked -p svm-train-rs -p svm-predict-rs
+bash scripts/compare_references.sh
+cargo tree --locked --all-features >/dev/null
+mkdir -p .tmp
+DIFF_SCOPE=quick PARITY_REPORT=.tmp/parity_quick.json bash scripts/parity_ulp.sh 2>&1 | tee .tmp/parity_quick.log
+C=.tmp/reference_upstream/libsvm/svm-train
+test -x "$C" || exit 0
+count="$(objdump -d "$C" | grep -c -E 'vfmadd|vfnmadd|vfmsub|vfnmsub' || true)"
+echo "fused multiply-add instructions in the C reference: ${count}"
+test "${count}" = 0
+'''

@@ -24,12 +24,11 @@ ROOT="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$(dirn
 # its input paths: run from the root so both work and the paths stay relative.
 cd "${ROOT}"
 SUITE=".tmp/differential_suite"
-EXPORT="scripts/parity_export.py"
 COMPARE="scripts/parity_compare.py"
 CONFIG="parity/tolerances.json"
 REPORT="${PARITY_REPORT:-parity/parity_ulp.json}"
-REF="${SUITE}/parity_c.json"
-CAND="${SUITE}/parity_r.json"
+REF=".tmp/parity_driver/c-O2-export.json"
+CAND=".tmp/parity_driver/rust-export.json"
 
 rm -rf "${SUITE}"
 mkdir -p "${SUITE}"
@@ -44,7 +43,7 @@ else
         python3 scripts/run_differential_suite.py
 fi
 
-python3 "${EXPORT}" "${SUITE}"
+python3 reference/driver/run.py
 
 set +e
 python3 "${COMPARE}" \

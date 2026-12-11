@@ -4,7 +4,12 @@
 
 from __future__ import annotations
 
+import sys
 import unittest
+from pathlib import Path
+
+# Isolated mode omits the script directory from the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run_differential_suite import read_cv_accuracy
 

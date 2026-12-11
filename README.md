@@ -59,28 +59,37 @@ remaining cases are SVR probability training on `housing_scale`, up to
 
 ## Parity Status
 
-Current committed verification artifacts against pinned upstream LIBSVM v337:
+The [full-precision report](parity/parity_ulp.json) compares 392 trained models
+(plain and probability modes) from 241 configurations against pinned C LIBSVM
+v337 (`6b907139084abf2da4d6d3cb10dc3b7eaffa2fbb`) on Linux x86-64
+(glibc 2.43). All 6,388,950 values in 2,744 fields match: zero failed fields.
 
-| Artifact | Scope | Pass | Warn | Fail | Skip |
-|---|---:|---:|---:|---:|---:|
-| `reference/compare_summary.json` | 70 cases | 65 | 29 | 0 | 5 |
-| `reference/differential_report.md` | 250 configs | 237 | 3 | 0 | 10 |
+| Output class | Capture precision | Worst ULP |
+|---|---|---:|
+| Header floats | 17 significant digits | 0 |
+| Support-vector coefficients | 17 significant digits | 0 |
+| Support-vector feature values | 17 significant digits | 0 |
+| Decision values | 17 significant digits | 0 |
+| Plain predictions | 17 significant digits | 0 |
+| Probability predictions and values | 17 significant digits | 0 |
+| Labels, counts, and feature indices | Exact integers | 0 |
 
-In `compare_summary.json` the warning column counts individual probability
-mismatch events, not cases — a case can record warnings and still pass. The
-warnings are documented numerical near-parity cases, not prediction-logic
-failures. Differential baselines are recorded in the reference artifacts; libc
-`rand()` replication exists for macOS and Linux. See
-[`reference/differential_report.md`](reference/differential_report.md) and
-[`reference/tolerance_policy.md`](reference/tolerance_policy.md).
+The [drivers](reference/driver/README.md) inspect trained models directly,
+before the stock text writers round their values. C uses `%.17g`; the Rust
+driver uses an independent equivalent. The [C optimization spread](reference/spread.json)
+is zero in every class between `-O0` and `-O2`, both with `-ffp-contract=off`.
+Each class requires zero ULP under [the tolerance contract](parity/tolerances.json).
 
-The differential counts depend on the platform. The suite regenerates its
-synthetic datasets and builds upstream LIBSVM with the local compiler. The
-committed `reference/differential_report.md` was made on macOS (Apple clang 21,
-see `reference/reference_provenance.json`). On Linux (gcc 13) the same code gives
-240 pass, 0 warn, 0 fail, 10 skip. To check that a change keeps parity, run the
-full suite on the unchanged and on the changed code on the same machine, and
-compare the two `reference/differential_results.json` files case by case.
+Ten infeasible configurations are excluded. Cross-validation accuracy is checked
+separately by the stock CLI suite at six significant digits; it is not part of
+this full-precision measurement. The suite does not exercise one-class
+probability training. The result does not establish parity on other platforms
+or inputs. The committed `reference/differential_report.md` is macOS history;
+its warning tolerances do not decide these ULP claims. See
+[report authority](reference/tolerance_policy.md).
+
+The library's fixed-notation formatter now preserves integer trailing zeros.
+This report bypasses text serialization and does not prove serialization parity.
 
 ## Security Considerations
 
@@ -485,7 +494,7 @@ Coverage metrics: 93.24% line coverage, 94.35% function coverage (library crate)
 
 ## Known Limitations
 
-1. **Not bitwise identical**: In the differential suite, non-probability outputs agree with C LIBSVM within relative `1.5e-5` and absolute `1e-8`, except one documented epsilon-SVR case in the macOS reference run (`housing_scale_s3_t2_tuned`, relative drift up to `5.7e-5`). Probability outputs have looser tolerances (see `reference/tolerance_policy.md`). Results are not bit-for-bit identical because floating-point accumulation order differs.
+1. **Measured parity scope**: On Linux x86-64 against C LIBSVM v337, the full-precision report records zero ULP in all seven output classes across 392 trained models (241 configurations), with 6,388,950 compared values. This covers the captured in-memory outputs, not all inputs, platforms, cross-validation internals, one-class probability training, or text serialization.
 2. **No GPU support**: All computation is CPU-based.
 3. **No incremental/online learning**: Full retraining required for new data (same as upstream LIBSVM).
 4. **Precomputed kernels require full matrix**: The full n×n kernel matrix must be provided in memory.

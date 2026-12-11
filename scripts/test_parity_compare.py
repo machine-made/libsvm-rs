@@ -15,11 +15,44 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 COMPARE = ROOT / "parity_compare.py"
-EXPORT = ROOT / "parity_export.py"
 HUGE = "1" + ("0" * 309)
 
 
 class ParityCompareTests(unittest.TestCase):
+    def test_full_precision_class_contract(self) -> None:
+        config = ROOT.parent / "parity/tolerances.json"
+        classes = json.loads(config.read_text())["classes"]
+        ref = {key: {"case": [1.0]} for key in classes}
+        candidate = json.loads(json.dumps(ref))
+        candidate["probabilities"]["case"] = [math.nextafter(1.0, math.inf)]
+        report = self.root / "report.json"
+        result = self.compare(self.write_json("ref.json", ref),
+                              self.write_json("cand.json", candidate), config, report)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        data = self.load_report(report)
+        self.assertEqual(data["summary"]["fields_failed"], 1)
+        for key in classes:
+            broken = json.loads(config.read_text())
+            del broken["classes"][key]
+            result = self.compare(self.root / "ref.json", self.root / "cand.json",
+                                  self.write_json("broken.json", broken), report)
+            self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_driver_capture_preserves_precision_and_rejects_missing_class(self) -> None:
+        import importlib.util
+        driver = ROOT.parent / "reference/driver/run.py"
+        spec = importlib.util.spec_from_file_location("capture_driver", driver)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        value = math.nextafter(1.0, math.inf)
+        payload = {key: [value] for key in module.CLASSES}
+        path = self.write_json("capture.json", payload)
+        self.assertEqual(module.read_capture(path)["support_vector_values"], [value])
+        del payload["probabilities"]
+        path = self.write_json("capture.json", payload)
+        with self.assertRaises(ValueError):
+            module.read_capture(path)
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -76,7 +109,7 @@ class ParityCompareTests(unittest.TestCase):
         return document
 
     def test_zero_numeric_values_fail(self) -> None:
-        """Check that an empty comparison fails and an empty suite stops."""
+        """Check that an empty comparison fails."""
         config = self.tolerance("tol.json")
         empty_ref = self.write_json("empty_ref.json", {})
         empty_cand = self.write_json("empty_cand.json", {})
@@ -95,14 +128,6 @@ class ParityCompareTests(unittest.TestCase):
         mixed_cand = self.write_json("mixed_cand.json", {"a": [], "b": [1.0]})
         mixed = self.compare(mixed_ref, mixed_cand, config, self.root / "mixed_report.json")
         self.assertEqual(mixed.returncode, 0, mixed.stderr + mixed.stdout)
-
-        suite = self.root / "suite"
-        suite.mkdir()
-        (suite / "notes.txt").write_text("no model here\n", encoding="utf-8")
-        exported = self.run_script(EXPORT, [str(suite)])
-        self.assertEqual(exported.returncode, 2, exported.stderr)
-        self.assertIn("no model or prediction file", exported.stderr)
-        self.assertNotIn("Traceback", exported.stderr)
 
     def test_dotted_key_is_not_a_nested_path(self) -> None:
         """Check that a dotted key and a nested key stay different fields."""
