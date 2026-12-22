@@ -30,7 +30,7 @@ The Rust binaries keep the upstream command shape and flag spelling, with `-rs` 
 | train, predict | `-b probability_estimates` | Train or use probability estimates, `0`/`1`, default `0` | Same flag. In prediction, one-class SVM supports probability output with the Rust model's density marks; the CLI rejects a request if the loaded model lacks probability data. |
 | train | `-wi weight` | Set class `i` weight to `weight*C` for C-SVC | Same composite flag syntax, for example `-w1 2.0` or `-w-1 0.5`; stored as `SvmParameter::weight`. |
 | train | `-v n` | `n`-fold cross-validation | Same; `n` must be at least `2`; calls `cross_validation::svm_cross_validation`. |
-| train, predict | `-q` | Quiet mode | Same; calls `libsvm_rs::set_quiet(true)` and suppresses solver/progress output. |
+| train, predict | `-q` | Quiet mode | Same; solver progress stops and warnings still go to standard error. |
 | scale | `-l lower` | Feature scaling lower limit, default `-1` | Same. |
 | scale | `-u upper` | Feature scaling upper limit, default `+1` | Same. |
 | scale | `-y y_lower y_upper` | Target scaling limits | Same. |
@@ -63,7 +63,7 @@ These rows are verified against `vendor/libsvm/svm.h` and the public exports in 
 | `double svm_predict_probability(..., double *prob_estimates)` | `predict::predict_probability(&SvmModel, &[SvmNode]) -> Option<(f64, Vec<f64>)>` | `None` when the model lacks probability data; probability vector is returned owned. |
 | `const char *svm_check_parameter(...)` | `check_parameter(&SvmProblem, &SvmParameter) -> Result<(), SvmError>` | `Ok(())` replaces null; `Err` carries the reason. `SvmParameter::validate()` is available for data-independent checks. |
 | `int svm_check_probability_model(...)` | `svm_check_probability_model(&SvmModel) -> bool` or `model.has_probability_model()` | Same boolean meaning. |
-| `void svm_set_print_string_function(...)` | `set_quiet(bool)` | The current public Rust API exposes quiet-mode suppression, not an arbitrary print callback. |
+| `void svm_set_print_string_function(...)` | `set_message_handler(...)`, `set_quiet(bool)` | The handler gets the text of C LIBSVM as `Message::Progress` or `Message::Warning`. Without a handler the library prints nothing, where C prints to standard output. |
 | `svm_free_model_content`, `svm_free_and_destroy_model`, `svm_destroy_param` | No direct call | Rust ownership and `Drop` free the model/parameter contents automatically. |
 
 Minimal Rust equivalent of a C train/predict/save/load flow:

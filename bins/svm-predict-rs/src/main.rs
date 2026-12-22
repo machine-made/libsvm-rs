@@ -15,8 +15,8 @@ use libsvm_rs::io::{
 };
 use libsvm_rs::predict::{predict, predict_probability};
 use libsvm_rs::{
-    LoadOptions, SvmError, SvmModel, SvmProblem, SvmType, regression_metrics,
-    svm_check_probability_model,
+    LoadOptions, Message, SvmError, SvmModel, SvmProblem, SvmType, regression_metrics,
+    set_message_handler, svm_check_probability_model,
 };
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
@@ -118,10 +118,11 @@ fn main() {
     let model_file = &args[i + 1];
     let output_file = &args[i + 2];
 
-    // Quiet mode
-    if quiet {
-        libsvm_rs::set_quiet(true);
-    }
+    // As in C, `-q` stops the messages of this tool and keeps those of the library.
+    set_message_handler(Some(|message| match message {
+        Message::Progress(text) => print!("{text}"),
+        Message::Warning(text) => eprint!("{text}"),
+    }));
 
     // Load model
     let model = load_model(model_file).unwrap_or_else(|e| {

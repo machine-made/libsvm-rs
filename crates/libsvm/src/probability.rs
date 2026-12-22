@@ -103,6 +103,7 @@ fn try_sigmoid_train(dec_values: &[f64], labels: &[f64]) -> Option<(f64, f64)> {
         }
     }
 
+    let mut stopped = false;
     for _iter in 0..max_iter {
         // Gradient and Hessian (H' = H + σI)
         let mut h11 = sigma;
@@ -130,6 +131,7 @@ fn try_sigmoid_train(dec_values: &[f64], labels: &[f64]) -> Option<(f64, f64)> {
         }
 
         if g1.abs() < eps && g2.abs() < eps {
+            stopped = true;
             break;
         }
 
@@ -165,8 +167,13 @@ fn try_sigmoid_train(dec_values: &[f64], labels: &[f64]) -> Option<(f64, f64)> {
         }
 
         if stepsize < min_step {
+            crate::info("Line search fails in two-class probability estimates\n");
+            stopped = true;
             break;
         }
+    }
+    if !stopped {
+        crate::info("Reaching maximal iterations in two-class probability estimates\n");
     }
 
     Some((a, b))
@@ -288,6 +295,7 @@ fn try_multiclass_probability(k: usize, r: &[Vec<f64>], p: &mut [f64]) -> Option
         *slot = 1.0 / k as f64;
     }
     let mut qp = vec![0.0; k];
+    let mut converged = false;
     for _iter in 0..max_iter {
         let mut p_qp = 0.0;
         for ((qp_t, &p_t), row) in qp.iter_mut().zip(p.iter()).zip(&q_mat) {
@@ -305,6 +313,7 @@ fn try_multiclass_probability(k: usize, r: &[Vec<f64>], p: &mut [f64]) -> Option
             }
         }
         if max_error < eps {
+            converged = true;
             break;
         }
         for (t, row) in q_mat.iter().enumerate() {
@@ -318,6 +327,9 @@ fn try_multiclass_probability(k: usize, r: &[Vec<f64>], p: &mut [f64]) -> Option
                 *p_j /= 1.0 + diff;
             }
         }
+    }
+    if !converged {
+        crate::info("Exceeds max_iter in multiclass_prob\n");
     }
     Some(())
 }
@@ -440,7 +452,8 @@ fn try_binary_svc_probability(
     if prob.instances.len() != l || l as u128 > (1u128 << 53) {
         return None;
     }
-    let nr_fold = 5.min(l.max(1));
+    // With fewer than five rows, some folds hold out no row; C trains on them too.
+    let nr_fold = 5usize;
     let mut perm: Vec<usize> = (0..l).collect();
     let mut dec_values = vec![0.0; l];
     for i in 0..l {
@@ -607,7 +620,7 @@ pub(crate) fn one_class_density_marks(
         let mid = nr_marks / 2; // 5
 
         if neg_counter < mid || pos_counter < mid {
-            crate::info(&format!(
+            crate::warn(&format!(
                 "WARNING: number of positive or negative decision values <{mid}; \
              too few to do a probability estimation.\n"
             ));
@@ -717,7 +730,8 @@ fn try_svr_probability(prob: &SvmProblem, param: &SvmParameter) -> Option<f64> {
 
     crate::info(&format!(
         "Prob. model for test data: target value = predicted value + z,\n\
-         z: Laplace distribution e^(-|z|/sigma)/(2sigma),sigma= {mae:.6}\n"
+         z: Laplace distribution e^(-|z|/sigma)/(2sigma),sigma= {}\n",
+        crate::io::format_g(mae)
     ));
 
     Some(mae)

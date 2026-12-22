@@ -234,13 +234,13 @@ fn try_cross_validation(
         return Some(Ok(Vec::new()));
     }
     if nr_fold == 0 {
-        crate::info(
+        crate::warn(
             "WARNING: # folds (0) <= 0. Will use # folds = # data instead (i.e., leave-one-out cross validation)\n",
         );
         nr_fold = l;
     }
     if nr_fold > l {
-        crate::info(&format!(
+        crate::warn(&format!(
             "WARNING: # folds ({nr_fold}) > # data ({l}). Will use # folds = # data instead (i.e., leave-one-out cross validation)\n"
         ));
         nr_fold = l;

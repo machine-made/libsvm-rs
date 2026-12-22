@@ -31,6 +31,15 @@ fn sign_labels(labels: &[f64]) -> Vec<i8> {
         .collect()
 }
 
+/// Format a number like C's `%f`; Rust writes `NaN` where C writes `nan`.
+fn format_f(value: f64) -> String {
+    if value.is_nan() {
+        "nan".to_owned()
+    } else {
+        format!("{value:.6}")
+    }
+}
+
 // Reject counts before converting them to f64 or allocating doubled SVR arrays.
 fn solver_rows(rows: usize, multiplier: usize) -> Option<usize> {
     let count = rows.checked_mul(multiplier)?;
@@ -42,6 +51,10 @@ fn solver_rows(rows: usize, multiplier: usize) -> Option<usize> {
 
 // ─── Solve dispatchers ──────────────────────────────────────────────
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "C converts the same integer counts to double at these points"
+)]
 #[expect(
     clippy::many_single_char_names,
     reason = "The C solver uses these short names"
@@ -74,6 +87,15 @@ fn solve_c_svc(
         param.eps,
         param.shrinking,
     );
+
+    #[expect(
+        clippy::float_cmp,
+        reason = "C reports nu only when both classes have the same C value"
+    )]
+    if cp == cn {
+        let sum_alpha: f64 = alpha.iter().fold(0.0, |sum, a| sum + a);
+        crate::info(&format!("nu = {}\n", format_f(sum_alpha / (cp * l as f64))));
+    }
 
     // Multiply alpha by y to get signed coefficients
     for (a, &sign) in alpha.iter_mut().zip(&y) {
@@ -133,6 +155,7 @@ fn solve_nu_svc(
     );
 
     let r = si.r;
+    crate::info(&format!("C = {}\n", format_f(1.0 / r)));
     for (a, &sign) in alpha.iter_mut().zip(&y) {
         *a *= f64::from(sign) / r;
     }
@@ -192,6 +215,10 @@ fn solve_one_class(x: &[Vec<SvmNode>], param: &SvmParameter) -> Option<(Vec<f64>
     Some((alpha, si))
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "C converts the same integer counts to double at these points"
+)]
 fn solve_epsilon_svr(
     x: &[Vec<SvmNode>],
     labels: &[f64],
@@ -239,6 +266,11 @@ fn solve_epsilon_svr(
     for (a, (&pos, &neg)) in alpha.iter_mut().zip(positive.iter().zip(negative)) {
         *a = pos - neg;
     }
+    let sum_alpha = alpha.iter().fold(0.0, |sum, a| sum + a.abs());
+    crate::info(&format!(
+        "nu = {}\n",
+        format_f(sum_alpha / (param.c * l as f64))
+    ));
 
     Some((alpha, si))
 }
@@ -301,6 +333,8 @@ fn solve_nu_svr(
         param.shrinking,
     );
 
+    crate::info(&format!("epsilon = {}\n", format_f(-si.r)));
+
     let mut alpha = vec![0.0; l];
     let (positive, negative) = alpha2.split_at_checked(l)?;
     for (a, (&pos, &neg)) in alpha.iter_mut().zip(positive.iter().zip(negative)) {
@@ -334,7 +368,11 @@ fn svm_train_one(
         SvmType::NuSvr => solve_nu_svr(x, labels, param),
     }?;
 
-    crate::info(&format!("obj = {:.6}, rho = {:.6}\n", si.obj, si.rho));
+    crate::info(&format!(
+        "obj = {}, rho = {}\n",
+        format_f(si.obj),
+        format_f(si.rho)
+    ));
 
     // Count SVs
     let n_sv = alpha.iter().filter(|a| a.abs() > 0.0).count();
@@ -522,7 +560,7 @@ fn train_classification(problem: &SvmProblem, param: &SvmParameter) -> Option<Sv
         if let Some(j) = group.label.iter().position(|&lab| lab == wlabel) {
             *weighted_c.get_mut(j)? *= wval;
         } else {
-            crate::info(&format!(
+            crate::warn(&format!(
                 "WARNING: class label {wlabel} specified in weight is not found\n"
             ));
         }

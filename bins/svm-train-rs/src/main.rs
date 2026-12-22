@@ -13,8 +13,8 @@ use libsvm_rs::cross_validation::svm_cross_validation;
 use libsvm_rs::io::{format_g, load_problem_from_reader_with_options, save_model};
 use libsvm_rs::train::svm_train;
 use libsvm_rs::{
-    KernelType, LoadOptions, SvmError, SvmParameter, SvmProblem, SvmType, accuracy_percentage,
-    check_parameter, regression_metrics,
+    KernelType, LoadOptions, Message, SvmError, SvmParameter, SvmProblem, SvmType,
+    accuracy_percentage, check_parameter, regression_metrics,
 };
 use std::fs::File;
 use std::io::BufReader;
@@ -25,6 +25,20 @@ use std::process;
 fn load_problem(path: &str) -> Result<SvmProblem, SvmError> {
     let reader = BufReader::new(File::open(path)?);
     load_problem_from_reader_with_options(reader, &LoadOptions::trusted_input())
+}
+
+/// Prints solver progress to standard output and warnings to standard error, as C does.
+fn print_message(message: Message<'_>) {
+    match message {
+        Message::Progress(text) => print!("{text}"),
+        Message::Warning(text) => eprint!("{text}"),
+    }
+}
+
+fn print_warning(message: Message<'_>) {
+    if let Message::Warning(text) = message {
+        eprint!("{text}");
+    }
 }
 
 fn exit_with_help() -> ! {
@@ -219,10 +233,8 @@ fn main() {
         }
     }
 
-    // Quiet mode
-    if quiet {
-        libsvm_rs::set_quiet(true);
-    }
+    // As in C, `-q` stops the progress text and keeps the warnings.
+    libsvm_rs::set_message_handler(Some(if quiet { print_warning } else { print_message }));
 
     // Validate
     if let Err(e) = check_parameter(&problem, &param) {

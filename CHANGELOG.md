@@ -6,6 +6,7 @@
 - Added `CONTRIBUTING.md`, which records the pull-request gates and the parity command
 - Added full-precision model and prediction drivers for `scripts/parity_ulp.sh`; on Linux x86-64 against pinned C LIBSVM v337, all seven output classes matched across 392 models and 6,388,950 values at zero ULP, with zero C `-O0`/`-O2` spread; the report records per-class tolerances and capture precision.
 - Added `scripts/compare_tool_bytes.py`, which runs the C tools and the Rust tools on random data and compares every output file byte for byte
+- Added `set_message_handler`, which corresponds to `svm_set_print_string_function` of C LIBSVM and receives solver progress and warnings
 - Fixed the library text formatter, which could remove integer trailing zeros in fixed notation: `95859256024578960` became `9585925602457896`, ten times too small.
 - Fixed predictions with three or more classes when two classes tie for the most votes; `predict` and `svm-predict-rs` returned the last tied class, and now return the first, as C LIBSVM does
 - Fixed the fold shuffle of a class with one member; it now draws one random value, as in C, which changes later stratified cross-validation folds for problems with such a class
@@ -21,6 +22,7 @@
 - Fixed `svm-train-rs` and `svm-predict-rs` refusing files above 64 MiB; the tools now read files of any size, as C does, and the library loaders keep their default limits
 - Fixed `svm-predict-rs` writing its accuracy and error summary to standard error; it now writes to standard output, as C does, and `-q` still turns it off
 - Fixed the header of one-class probability output in `svm-predict-rs`, which is now `label normal outlier`, as in C
+- Fixed the solver progress of `svm-train-rs`, which now goes to standard output and has every line of `svm-train`, such as `nu = 0.431029`; `-q` now keeps warnings on standard error, as in C
 - Improved the public API examples, which now compile and cover parameter building, model access, kernels, solvers, probability, and memory-backed I/O
 - Improved training, prediction, probability, model I/O, cross-validation, utilities, and types: they lost their module-wide indexing and integer arithmetic exemptions, private code checks lengths before hot loops, and public signatures stay unchanged
 - Improved the kernel, the cache, and the Q matrix: they lost their module-wide exemptions for indexing and for integer arithmetic, checked access replaced raw indexing in private code, and each remaining raw access kept one single-site exception that named the guarantee
@@ -28,6 +30,7 @@
 - Changed the minimum Rust version from 1.80 to 1.85, because edition 2024 needs it
 - Changed training, prediction, metric and model-getter functions to carry `#[must_use]`, so a caller that drops their result gets a warning
 - Changed inputs that earlier versions tolerated to panic with a message; one case is regression training with more labels than instances; another is prediction with a hand-built model whose `n_sv` sums to less than its support vector count; the documented requirements do not change
+- Changed the library to print nothing by itself; before, training wrote its progress to standard error; call `set_message_handler` to receive it
 - Changed the repository settings to enable GitHub issues again; `NOTICE` points bug reports and ideas to the issue tracker, and `NOTICE` and `SECURITY.md` keep vulnerability reports on the private advisory form
 
 ## 0.9.2
