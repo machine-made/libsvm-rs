@@ -17,6 +17,11 @@
 - Changed inputs that earlier versions tolerated to panic with a message; one case is one-class training with a different number of labels than instances, or regression training with more labels than instances; another is prediction with a hand-built model whose `n_sv` sums to less than its support vector count; the documented requirements do not change
 - Changed the repository settings to enable GitHub issues again; `NOTICE` points bug reports and ideas to the issue tracker, and `NOTICE` and `SECURITY.md` keep vulnerability reports on the private advisory form
 
+## 0.9.3
+
+- Fixed saved models, `svm-scale-rs` output and `svm-predict-rs` output, which lost the trailing zeros of whole numbers; a support-vector value of `10000000` was saved as `1`, so a loaded model could predict other classes than the model in memory; the fault hit support-vector values from 10,000,000 to 99,999,999 that end in zero after rounding to 8 digits, 17-digit values (such as `rho` and the coefficients) of 1e16 and above, and 6-digit output from 100,000 to 999,999; train and save affected models again, because the files that an earlier version saved are wrong
+- Changed `Cargo.lock` to pin `serde_json` and `serde` to versions without known advisories or yanked releases; `serde_json` is a development dependency only, and projects that depend on `libsvm-rs` resolve their own lockfile
+
 ## 0.9.2
 
 - Fixed the WebAssembly example script, which now installs the `wasm-bindgen` command-line tool in the same version as the crate that the build resolves
