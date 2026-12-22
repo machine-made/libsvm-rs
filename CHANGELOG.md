@@ -16,7 +16,7 @@
 - Fixed `check_parameter` and `SvmParameter::validate` accepting NaN; they now return an error that names the parameter or the row, also for an infinite feature, an infinite `gamma`, `coef0` or `p`, and a class label outside the `i32` range
 - Fixed one-class training panicking when the problem has fewer labels than rows; it ignores the labels and now accepts any number of them
 - Fixed numbers next to a power of ten in model files, scaling files and `format_g`, for example `9.9999999999999991e-05` and `1e+06`; the text is now the same as C `printf`
-- Fixed `svm-scale-rs` writing rows without a label, or with a value replaced by zero, when it could not read the input; it now stops, names the line and writes no data, and it also stops for a damaged `-r` file
+- Fixed `svm-scale-rs` writing rows without a label, or with a value replaced by zero, when it could not read the input; it now names a line that it cannot parse and stops before it writes data, and it also stops for a damaged `-r` file
 - Fixed `svm-scale-rs` panicking when the reader of its output closes early, for example `svm-scale-rs data | head`
 - Fixed `svm-train-rs` and `svm-predict-rs` refusing files above 64 MiB; the tools now read files of any size, as C does, and the library loaders keep their default limits
 - Fixed `svm-predict-rs` writing its accuracy and error summary to standard error; it now writes to standard output, as C does, and `-q` still turns it off
