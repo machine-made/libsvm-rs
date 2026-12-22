@@ -130,7 +130,8 @@ fn main() {
         process::exit(1);
     });
 
-    // Check probability support
+    // Check probability support. The notice comes before the predictions, as C shows it on a
+    // terminal. When C writes both to one pipe, its buffer puts the notice last.
     if predict_prob {
         if !svm_check_probability_model(&model) {
             eprintln!("Model does not support probability estimates");
