@@ -12,8 +12,9 @@ cargo test --locked --features rayon
 cargo test --locked --no-default-features
 python3 -m unittest discover -s scripts -p 'test_*.py'
 bash scripts/check_libsvm_reference_lock.sh
-cargo build --release --locked -p svm-train-rs -p svm-predict-rs
+cargo build --release --locked -p svm-train-rs -p svm-predict-rs -p svm-scale-rs
 bash scripts/compare_references.sh
+python3 scripts/compare_tool_bytes.py --cases 200
 cargo tree --locked --all-features >/dev/null
 mkdir -p .tmp
 DIFF_SCOPE=quick PARITY_REPORT=.tmp/parity_quick.json bash scripts/parity_ulp.sh 2>&1 | tee .tmp/parity_quick.log

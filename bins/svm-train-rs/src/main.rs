@@ -10,13 +10,22 @@
 #![forbid(unsafe_code)]
 
 use libsvm_rs::cross_validation::svm_cross_validation;
-use libsvm_rs::io::{format_g, load_problem, save_model};
+use libsvm_rs::io::{format_g, load_problem_from_reader_with_options, save_model};
 use libsvm_rs::train::svm_train;
 use libsvm_rs::{
-    KernelType, SvmParameter, SvmType, accuracy_percentage, check_parameter, regression_metrics,
+    KernelType, LoadOptions, SvmError, SvmParameter, SvmProblem, SvmType, accuracy_percentage,
+    check_parameter, regression_metrics,
 };
+use std::fs::File;
+use std::io::BufReader;
 use std::path::Path;
 use std::process;
+
+/// Loads a file that the user named on the command line, without a size limit, as C does.
+fn load_problem(path: &str) -> Result<SvmProblem, SvmError> {
+    let reader = BufReader::new(File::open(path)?);
+    load_problem_from_reader_with_options(reader, &LoadOptions::trusted_input())
+}
 
 fn exit_with_help() -> ! {
     print!(
@@ -191,7 +200,7 @@ fn main() {
     };
 
     // Load problem
-    let problem = load_problem(Path::new(input_file)).unwrap_or_else(|e| {
+    let problem = load_problem(input_file).unwrap_or_else(|e| {
         eprintln!("can't open input file {input_file}: {e}");
         process::exit(1);
     });

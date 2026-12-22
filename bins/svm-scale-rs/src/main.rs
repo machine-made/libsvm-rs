@@ -12,7 +12,7 @@
 use libsvm_rs::io::{format_17g, format_g};
 use libsvm_rs::util::MAX_FEATURE_INDEX;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::process;
 
 fn exit_with_help() -> ! {
@@ -74,6 +74,61 @@ fn write_or_exit(result: io::Result<()>, filename: &str) {
         eprintln!("can't write file {filename}: {e}");
         process::exit(1);
     });
+}
+
+/// Stops on a failed write to standard output. A reader that closed the pipe,
+/// such as `head`, ends the program without a message, as it does in C.
+fn print_or_exit(result: io::Result<()>) {
+    if let Err(e) = result {
+        if e.kind() != io::ErrorKind::BrokenPipe {
+            eprintln!("can't write the scaled data: {e}");
+        }
+        process::exit(1);
+    }
+}
+
+/// Parses `label index:value ...`, or exits and names the line.
+///
+/// A line that cannot be read in full must not reach the output: a dropped label
+/// or a value replaced by zero gives scaled data that looks correct.
+fn parse_line_or_exit(line: &str, line_num: usize, filename: &str) -> (f64, Vec<(i32, f64)>) {
+    let mut parts = line.split_whitespace();
+    let Some(target) = parts.next().and_then(|label| label.parse::<f64>().ok()) else {
+        eprintln!("ERROR: failed to read labels: line {line_num} of {filename}");
+        process::exit(1);
+    };
+    let features = parts
+        .map(|token| {
+            let Some((index, value)) = token.split_once(':') else {
+                eprintln!("expected index:value at line {line_num} of {filename}, got: {token}");
+                process::exit(1);
+            };
+            let index = parse_feature_index_or_exit(index);
+            match value.parse::<f64>() {
+                Ok(value) if value.is_finite() => (index, value),
+                _ => {
+                    eprintln!("invalid value at line {line_num} of {filename}: {token}");
+                    process::exit(1);
+                }
+            }
+        })
+        .collect();
+    (target, features)
+}
+
+/// Parses one row of a scaling parameter file, or exits.
+fn parse_restore_row_or_exit<const N: usize>(line: Option<&str>, rfile: &str) -> [f64; N] {
+    let numbers: Option<Vec<f64>> = line
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(|s| s.parse().ok())
+        .collect();
+    numbers
+        .and_then(|numbers| numbers.try_into().ok())
+        .unwrap_or_else(|| {
+            eprintln!("ERROR: failed to read scaling parameters: {rfile}");
+            process::exit(1);
+        })
 }
 
 fn warn_missing_scale_feature(index: i32, data_filename: &str, rfile: &str) {
@@ -227,16 +282,12 @@ fn main() {
     // Scan data file for max_index and count nonzeros
     let f = open_file_or_exit(data_filename);
     let reader = BufReader::new(f);
-    for line in reader.lines() {
+    for (line_num, line) in (1..).zip(reader.lines()) {
         let line = read_line_or_exit(line, data_filename);
-        let mut parts = line.split_whitespace();
-        parts.next(); // skip label
-        for token in parts {
-            if let Some((idx_str, _)) = token.split_once(':') {
-                let idx = parse_feature_index_or_exit(idx_str);
-                max_index = max_index.max(idx);
-                num_nonzeros += 1;
-            }
+        let (_, features) = parse_line_or_exit(&line, line_num, data_filename);
+        for (idx, _) in features {
+            max_index = max_index.max(idx);
+            num_nonzeros += 1;
         }
     }
 
@@ -249,36 +300,25 @@ fn main() {
 
     let f = open_file_or_exit(data_filename);
     let reader = BufReader::new(f);
-    for line in reader.lines() {
+    for (line_num, line) in (1..).zip(reader.lines()) {
         let line = read_line_or_exit(line, data_filename);
-        let mut parts = line.split_whitespace();
-
-        // Parse label
-        if let Some(label_str) = parts.next() {
-            if let Ok(target) = label_str.parse::<f64>() {
-                y_max = y_max.max(target);
-                y_min = y_min.min(target);
-            }
-        }
+        let (target, features) = parse_line_or_exit(&line, line_num, data_filename);
+        y_max = y_max.max(target);
+        y_min = y_min.min(target);
 
         let mut next_index = 1i32;
-        for token in parts {
-            if let Some((idx_str, val_str)) = token.split_once(':') {
-                let idx = parse_feature_index_or_exit(idx_str);
-                let value: f64 = val_str.parse().unwrap_or(0.0);
-
-                // Implicit zeros for skipped indices
-                for j in next_index..idx {
-                    let ju = j as usize;
-                    feature_max[ju] = feature_max[ju].max(0.0);
-                    feature_min[ju] = feature_min[ju].min(0.0);
-                }
-
-                let iu = idx as usize;
-                feature_max[iu] = feature_max[iu].max(value);
-                feature_min[iu] = feature_min[iu].min(value);
-                next_index = idx + 1;
+        for (idx, value) in features {
+            // Implicit zeros for skipped indices
+            for j in next_index..idx {
+                let ju = j as usize;
+                feature_max[ju] = feature_max[ju].max(0.0);
+                feature_min[ju] = feature_min[ju].min(0.0);
             }
+
+            let iu = idx as usize;
+            feature_max[iu] = feature_max[iu].max(value);
+            feature_min[iu] = feature_min[iu].min(value);
+            next_index = idx + 1;
         }
         // Trailing implicit zeros
         for j in next_index..=max_index {
@@ -296,83 +336,55 @@ fn main() {
         });
         let mut lines = content.lines();
 
-        if let Some(first) = lines.next() {
-            if first.starts_with('y') {
-                // y scaling params
-                if let Some(bounds) = lines.next() {
-                    let parts: Vec<f64> = bounds
-                        .split_whitespace()
-                        .filter_map(|s| s.parse().ok())
-                        .collect();
-                    if parts.len() == 2 {
-                        y_lower = parts[0];
-                        y_upper = parts[1];
-                    }
-                }
-                if let Some(minmax) = lines.next() {
-                    let parts: Vec<f64> = minmax
-                        .split_whitespace()
-                        .filter_map(|s| s.parse().ok())
-                        .collect();
-                    if parts.len() == 2 {
-                        y_min = parts[0];
-                        y_max = parts[1];
-                    }
-                }
-                y_scaling = true;
-                // Next should be 'x' line
-                lines.next();
-            }
-            // If first line was 'x' or we just consumed 'y' section + 'x'
-            // Read lower upper
-            if let Some(bounds) = lines.next() {
-                let parts: Vec<f64> = bounds
-                    .split_whitespace()
-                    .filter_map(|s| s.parse().ok())
-                    .collect();
-                if parts.len() == 2 {
-                    lower = parts[0];
-                    upper = parts[1];
-                }
-            }
-            // Read per-feature min/max
-            let mut next_restore_index = 1i32;
-            for line in lines {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() != 3 {
-                    continue;
-                }
-                let idx = parse_feature_index_or_exit(parts[0]);
-                let fmin: f64 = parts[1].parse().unwrap_or(0.0);
-                let fmax: f64 = parts[2].parse().unwrap_or(0.0);
+        let mut header = lines.next();
+        if header.is_some_and(|line| line.starts_with('y')) {
+            [y_lower, y_upper] = parse_restore_row_or_exit(lines.next(), rfile);
+            [y_min, y_max] = parse_restore_row_or_exit(lines.next(), rfile);
+            y_scaling = true;
+            header = lines.next();
+        }
+        if !header.is_some_and(|line| line.starts_with('x')) {
+            eprintln!("ERROR: failed to read scaling parameters: {rfile}");
+            process::exit(1);
+        }
+        [lower, upper] = parse_restore_row_or_exit(lines.next(), rfile);
 
-                // Warn about features not seen in restore file
-                warn_unseen_feature_range(
-                    next_restore_index,
-                    idx - 1,
-                    data_filename,
-                    rfile,
-                    &mut feature_min,
-                    &mut feature_max,
-                );
+        // Read per-feature min/max
+        let mut next_restore_index = 1i32;
+        for line in lines.filter(|line| !line.trim().is_empty()) {
+            let (idx_str, bounds) = line
+                .trim()
+                .split_once(char::is_whitespace)
+                .unwrap_or((line, ""));
+            let idx = parse_feature_index_or_exit(idx_str);
+            let [fmin, fmax] = parse_restore_row_or_exit(Some(bounds), rfile);
 
-                let iu = idx as usize;
-                if iu < n {
-                    feature_min[iu] = fmin;
-                    feature_max[iu] = fmax;
-                }
-                next_restore_index = idx + 1;
-            }
-            // Remaining features
+            // Warn about features not seen in restore file
             warn_unseen_feature_range(
                 next_restore_index,
-                max_index,
+                idx - 1,
                 data_filename,
                 rfile,
                 &mut feature_min,
                 &mut feature_max,
             );
+
+            let iu = idx as usize;
+            if iu < n {
+                feature_min[iu] = fmin;
+                feature_max[iu] = fmax;
+            }
+            next_restore_index = idx + 1;
         }
+        // Remaining features
+        warn_unseen_feature_range(
+            next_restore_index,
+            max_index,
+            data_filename,
+            rfile,
+            &mut feature_min,
+            &mut feature_max,
+        );
     }
 
     if let Some(ref sfile) = save_filename {
@@ -419,105 +431,80 @@ fn main() {
 
     // ── Pass 3: scale and output ─────────────────────────────────────
     let mut new_num_nonzeros: usize = 0;
+    let mut out = BufWriter::new(io::stdout().lock());
 
     let f = open_file_or_exit(data_filename);
     let reader = BufReader::new(f);
-    for line in reader.lines() {
+    for (line_num, line) in (1..).zip(reader.lines()) {
         let line = read_line_or_exit(line, data_filename);
-        let mut parts = line.split_whitespace();
+        let (mut target, features) = parse_line_or_exit(&line, line_num, data_filename);
 
-        // Scale target
-        if let Some(label_str) = parts.next() {
-            if let Ok(mut target) = label_str.parse::<f64>() {
-                if y_scaling {
-                    #[expect(
-                        clippy::float_cmp,
-                        reason = "A label is compared with the minimum or maximum stored for it"
-                    )]
-                    if target == y_min {
-                        target = y_lower;
-                    } else if target == y_max {
-                        target = y_upper;
-                    } else {
-                        target = y_lower + (y_upper - y_lower) * (target - y_min) / (y_max - y_min);
-                    }
-                }
-                print!("{} ", format_17g(target));
+        if y_scaling {
+            #[expect(
+                clippy::float_cmp,
+                reason = "A label is compared with the minimum or maximum stored for it"
+            )]
+            if target == y_min {
+                target = y_lower;
+            } else if target == y_max {
+                target = y_upper;
+            } else {
+                target = y_lower + (y_upper - y_lower) * (target - y_min) / (y_max - y_min);
             }
         }
+        print_or_exit(write!(out, "{} ", format_17g(target)));
 
         let mut next_index = 1i32;
-        for token in parts {
-            if let Some((idx_str, val_str)) = token.split_once(':') {
-                let idx = parse_feature_index_or_exit(idx_str);
-                let value: f64 = val_str.parse().unwrap_or(0.0);
-
-                // Output implicit zeros for skipped features
-                for j in next_index..idx {
-                    output_feature(
-                        j,
-                        0.0,
-                        &feature_min,
-                        &feature_max,
-                        lower,
-                        upper,
-                        &mut new_num_nonzeros,
-                    );
-                }
-
-                output_feature(
-                    idx,
-                    value,
-                    &feature_min,
-                    &feature_max,
-                    lower,
-                    upper,
-                    &mut new_num_nonzeros,
-                );
-                next_index = idx + 1;
+        let mut output = |index, value| {
+            if let Some(scaled) =
+                scale_feature(index, value, &feature_min, &feature_max, lower, upper)
+            {
+                print_or_exit(write!(out, "{index}:{} ", format_g(scaled)));
+                new_num_nonzeros += 1;
             }
+        };
+        for (idx, value) in features {
+            // Output implicit zeros for skipped features
+            for j in next_index..idx {
+                output(j, 0.0);
+            }
+            output(idx, value);
+            next_index = idx + 1;
         }
         // Trailing features
         for j in next_index..=max_index {
-            output_feature(
-                j,
-                0.0,
-                &feature_min,
-                &feature_max,
-                lower,
-                upper,
-                &mut new_num_nonzeros,
-            );
+            output(j, 0.0);
         }
 
-        println!();
+        print_or_exit(writeln!(out));
     }
+    print_or_exit(out.flush());
 
     if new_num_nonzeros > num_nonzeros {
         eprintln!(
             "WARNING: original #nonzeros {num_nonzeros}\n\
-             \t > new      #nonzeros {new_num_nonzeros}\n\
+             \x20      > new      #nonzeros {new_num_nonzeros}\n\
              If feature values are non-negative and sparse, use -l 0 rather than the default -l -1"
         );
     }
 }
 
+/// Returns the scaled value, or `None` when C writes nothing for the feature.
 #[expect(
     clippy::cast_sign_loss,
     reason = "C converts the same signed feature index to a slice index"
 )]
-fn output_feature(
+fn scale_feature(
     index: i32,
     value: f64,
     feature_min: &[f64],
     feature_max: &[f64],
     lower: f64,
     upper: f64,
-    new_num_nonzeros: &mut usize,
-) {
+) -> Option<f64> {
     let iu = index as usize;
     if iu >= feature_min.len() {
-        return;
+        return None;
     }
 
     // Skip single-valued features
@@ -526,7 +513,7 @@ fn output_feature(
         reason = "C skips a feature when its stored minimum and maximum are equal"
     )]
     if feature_max[iu] == feature_min[iu] {
-        return;
+        return None;
     }
 
     #[expect(
@@ -541,8 +528,5 @@ fn output_feature(
         lower + (upper - lower) * (value - feature_min[iu]) / (feature_max[iu] - feature_min[iu])
     };
 
-    if scaled != 0.0 {
-        print!("{}:{} ", index, format_g(scaled));
-        *new_num_nonzeros += 1;
-    }
+    (scaled != 0.0).then_some(scaled)
 }

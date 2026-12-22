@@ -27,8 +27,9 @@ cargo test --locked --features rayon
 cargo test --doc --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
-cargo build --release --locked -p svm-train-rs -p svm-predict-rs
+cargo build --release --locked -p svm-train-rs -p svm-predict-rs -p svm-scale-rs
 bash scripts/compare_references.sh
+python3 scripts/compare_tool_bytes.py --cases 200
 ```
 
 Run quick parity with `DIFF_SCOPE=quick PARITY_REPORT=.tmp/parity_quick.json bash scripts/parity_ulp.sh`; the full run of every case is the command listed below.

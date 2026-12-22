@@ -211,6 +211,57 @@ impl SvmParameter {
     pub fn validate(&self) -> Result<(), crate::error::SvmError> {
         use crate::error::SvmError;
 
+        // Every range check below is false for NaN, so NaN needs its own check.
+        // A parameter that the kernel or the formulation ignores may hold any value.
+        let uses_gamma = matches!(
+            self.kernel_type,
+            KernelType::Polynomial | KernelType::Rbf | KernelType::Sigmoid
+        );
+        let uses_coef0 = matches!(
+            self.kernel_type,
+            KernelType::Polynomial | KernelType::Sigmoid
+        );
+        let uses_c = matches!(
+            self.svm_type,
+            SvmType::CSvc | SvmType::EpsilonSvr | SvmType::NuSvr
+        );
+        let uses_nu = matches!(
+            self.svm_type,
+            SvmType::NuSvc | SvmType::OneClass | SvmType::NuSvr
+        );
+        for (name, value, used) in [
+            ("cache_size", self.cache_size, true),
+            ("eps", self.eps, true),
+            ("C", self.c, uses_c),
+            ("nu", self.nu, uses_nu),
+        ] {
+            if used && value.is_nan() {
+                return Err(SvmError::InvalidParameter(format!(
+                    "{name} is not a number"
+                )));
+            }
+        }
+        // An infinite value here gives a model of NaN, which cannot be loaded.
+        for (name, value, used) in [
+            ("gamma", self.gamma, uses_gamma),
+            ("coef0", self.coef0, uses_coef0),
+            ("p", self.p, self.svm_type == SvmType::EpsilonSvr),
+            ("C", self.c, self.svm_type == SvmType::NuSvr),
+        ] {
+            if used && !value.is_finite() {
+                return Err(SvmError::InvalidParameter(format!(
+                    "{name} must be finite, got {value}"
+                )));
+            }
+        }
+        if self.svm_type == SvmType::CSvc {
+            if let Some((label, _)) = self.weight.iter().find(|(_, weight)| weight.is_nan()) {
+                return Err(SvmError::InvalidParameter(format!(
+                    "weight of class {label} is not a number"
+                )));
+            }
+        }
+
         // gamma must be non-negative for kernels that use it
         if matches!(
             self.kernel_type,
@@ -341,6 +392,28 @@ pub fn check_parameter(
         return Err(SvmError::InvalidParameter(
             "problem has no instances".into(),
         ));
+    }
+
+    let is_classification = matches!(param.svm_type, SvmType::CSvc | SvmType::NuSvc);
+    for (row, (&label, instance)) in (1usize..).zip(problem.labels.iter().zip(&problem.instances)) {
+        // One-class training ignores the labels.
+        if param.svm_type != SvmType::OneClass && !label.is_finite() {
+            return Err(SvmError::InvalidParameter(format!(
+                "label of row {row} must be finite, got {label}"
+            )));
+        }
+        // The class is `label as i32`, so labels past the range would share one class.
+        if is_classification && !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&label) {
+            return Err(SvmError::InvalidParameter(format!(
+                "class label {label} of row {row} does not fit in an i32"
+            )));
+        }
+        if let Some(node) = instance.iter().find(|node| !node.value.is_finite()) {
+            return Err(SvmError::InvalidParameter(format!(
+                "feature {} of row {row} must be finite, got {}",
+                node.index, node.value
+            )));
+        }
     }
 
     if param.kernel_type == KernelType::Precomputed {
@@ -690,10 +763,23 @@ impl SvmModel {
     #[must_use]
     pub fn has_probability_model(&self) -> bool {
         match self.param.svm_type {
-            SvmType::CSvc | SvmType::NuSvc => !self.prob_a.is_empty() && !self.prob_b.is_empty(),
+            SvmType::CSvc | SvmType::NuSvc => {
+                self.is_single_class_probability()
+                    || (!self.prob_a.is_empty() && !self.prob_b.is_empty())
+            }
             SvmType::EpsilonSvr | SvmType::NuSvr => !self.prob_a.is_empty(),
             SvmType::OneClass => !self.prob_density_marks.is_empty(),
         }
+    }
+
+    /// Reports a probability classifier trained on rows of one class.
+    ///
+    /// It has no class pair, so `prob_a` and `prob_b` are empty, and the class has
+    /// probability 1.
+    pub(crate) fn is_single_class_probability(&self) -> bool {
+        matches!(self.param.svm_type, SvmType::CSvc | SvmType::NuSvc)
+            && self.nr_class == 1
+            && self.param.probability
     }
 }
 

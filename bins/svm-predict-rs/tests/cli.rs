@@ -230,3 +230,64 @@ fn random_flag_chunk_permutations_preserve_quiet_behavior() {
         assert!(stderr.is_empty() || !stderr.contains("Accuracy ="));
     }
 }
+
+#[test]
+fn accuracy_goes_to_standard_output_as_in_c() {
+    let output_path = unique_tmp_dir("svm-predict-stdout").join("predictions.txt");
+    let output = Command::new(bin_path())
+        .arg(data_file("heart_scale"))
+        .arg(data_file("heart_scale.model"))
+        .arg(&output_path)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "Accuracy = 86.6667% (234/270) (classification)\n"
+    );
+    assert_eq!(output.stderr, b"");
+}
+
+#[test]
+fn one_class_probability_header_matches_c() {
+    let dir = unique_tmp_dir("svm-predict-one-class");
+    let model = dir.join("model");
+    let output_path = dir.join("predictions.txt");
+    let marks = ["0.5"; 10].join(" ");
+    fs::write(
+        &model,
+        format!(
+            "svm_type one_class\nkernel_type linear\nnr_class 2\ntotal_sv 1\nrho 0\n\
+             prob_density_marks {marks}\nSV\n1 1:1 \n"
+        ),
+    )
+    .unwrap();
+    let output = Command::new(bin_path())
+        .args(["-b", "1"])
+        .arg(data_file("heart_scale"))
+        .arg(&model)
+        .arg(&output_path)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = fs::read_to_string(&output_path).unwrap();
+    assert_eq!(text.lines().next(), Some("label normal outlier"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn full_disk_is_reported() {
+    let output = Command::new(bin_path())
+        .arg("-q")
+        .arg(data_file("heart_scale"))
+        .arg(data_file("heart_scale.model"))
+        .arg("/dev/full")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("can't write output file"),
+        "stderr: {stderr}"
+    );
+}

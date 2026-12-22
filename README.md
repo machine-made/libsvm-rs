@@ -124,7 +124,9 @@ from a specific dataset, is safe to use for a regulated decision, or is
 cryptographically authentic. Constant-time arithmetic, side-channel resistance,
 sandboxed execution, and model signing are out of scope for this crate. Use
 `LoadOptions::trusted_input()` only for files whose source and size are already
-controlled.
+controlled. The command-line tools `svm-train-rs` and `svm-predict-rs` use it for
+the files that you name, so that they read files of any size, as C does; do not
+pass them files from an untrusted source without a size check.
 
 To report a vulnerability, follow [`SECURITY.md`](SECURITY.md).
 

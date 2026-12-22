@@ -9,13 +9,29 @@
 )]
 #![forbid(unsafe_code)]
 
-use libsvm_rs::io::{format_17g, format_g, load_model, load_problem};
+use libsvm_rs::io::{
+    format_17g, format_g, load_model_from_reader_with_options,
+    load_problem_from_reader_with_options,
+};
 use libsvm_rs::predict::{predict, predict_probability};
-use libsvm_rs::{SvmType, regression_metrics, svm_check_probability_model};
+use libsvm_rs::{
+    LoadOptions, SvmError, SvmModel, SvmProblem, SvmType, regression_metrics,
+    svm_check_probability_model,
+};
 use std::fs::File;
-use std::io::{self, BufWriter, Write};
-use std::path::Path;
+use std::io::{self, BufReader, BufWriter, Write};
 use std::process;
+
+// The user named both files on the command line, so neither has a size limit, as in C.
+fn load_model(path: &str) -> Result<SvmModel, SvmError> {
+    let reader = BufReader::new(File::open(path)?);
+    load_model_from_reader_with_options(reader, &LoadOptions::trusted_input())
+}
+
+fn load_problem(path: &str) -> Result<SvmProblem, SvmError> {
+    let reader = BufReader::new(File::open(path)?);
+    load_problem_from_reader_with_options(reader, &LoadOptions::trusted_input())
+}
 
 fn exit_with_help() -> ! {
     print!(
@@ -108,7 +124,7 @@ fn main() {
     }
 
     // Load model
-    let model = load_model(Path::new(model_file)).unwrap_or_else(|e| {
+    let model = load_model(model_file).unwrap_or_else(|e| {
         eprintln!("can't open model file {model_file}: {e}");
         process::exit(1);
     });
@@ -120,11 +136,11 @@ fn main() {
             process::exit(1);
         }
     } else if svm_check_probability_model(&model) && !quiet {
-        eprintln!("Model supports probability estimates, but disabled in prediction.");
+        println!("Model supports probability estimates, but disabled in prediction.");
     }
 
     // Load test data
-    let problem = load_problem(Path::new(test_file)).unwrap_or_else(|e| {
+    let problem = load_problem(test_file).unwrap_or_else(|e| {
         eprintln!("can't open input file {test_file}: {e}");
         process::exit(1);
     });
@@ -143,14 +159,14 @@ fn main() {
         if matches!(svm_type, SvmType::EpsilonSvr | SvmType::NuSvr) {
             if !quiet {
                 let sigma = model.svr_probability().unwrap_or(0.0);
-                eprintln!(
+                println!(
                     "Prob. model for test data: target value = predicted value + z,\n\
                      z: Laplace distribution e^(-|z|/sigma)/(2sigma),sigma={}",
                     format_g(sigma)
                 );
             }
         } else if svm_type == SvmType::OneClass {
-            write_or_exit(writeln!(out, "labels normal outlier"), output_file);
+            write_or_exit(writeln!(out, "label normal outlier"), output_file);
         } else {
             // Classification header
             write_or_exit(write!(out, "labels"), output_file);
@@ -188,11 +204,14 @@ fn main() {
         predictions.push(predict_label);
     }
 
+    // Dropping the writer would discard the last write error, such as a full disk.
+    write_or_exit(out.flush(), output_file);
+
     if !quiet {
         if matches!(svm_type, SvmType::EpsilonSvr | SvmType::NuSvr) {
             let (mse, r2) = regression_metrics(&predictions, &problem.labels);
-            eprintln!("Mean squared error = {} (regression)", format_g(mse));
-            eprintln!(
+            println!("Mean squared error = {} (regression)", format_g(mse));
+            println!(
                 "Squared correlation coefficient = {} (regression)",
                 format_g(r2)
             );
@@ -207,7 +226,7 @@ fn main() {
                 .zip(problem.labels.iter())
                 .filter(|&(&p, &l)| p == l)
                 .count();
-            eprintln!(
+            println!(
                 "Accuracy = {}% ({}/{}) (classification)",
                 format_g(100.0 * correct as f64 / total as f64),
                 correct,

@@ -37,10 +37,10 @@ release_dir="$target_dir/release"
 python3 - <<'PY'
 from pathlib import Path
 source = Path('bins/svm-train-rs/src/main.rs').read_text()
-old = 'use libsvm_rs::io::{format_g, load_problem, save_model};'
+old = 'use libsvm_rs::io::{format_g, load_problem_from_reader_with_options, save_model};'
 assert source.count(old) == 1
 module = Path('reference/driver/capture.rs').resolve()
-source = source.replace(old, 'use libsvm_rs::io::{format_g, load_problem};\n'
+source = source.replace(old, 'use libsvm_rs::io::{format_g, load_problem_from_reader_with_options};\n'
                         f'#[path = "{module}"] mod capture;\nuse capture::save_model;')
 Path('.tmp/parity_driver/train.rs').write_text(source)
 PY
