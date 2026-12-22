@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.9.3] - 2026-12-22
+
+### Fixed
+
+- Saved models, `svm-scale` output and `svm-predict` output no longer lose the
+  trailing zeros of whole numbers. A support-vector value of `10000000` was
+  saved as `1`, so a loaded model could predict other classes than the model in
+  memory. The fault hit support-vector values from 10,000,000 to 99,999,999
+  that end in zero after rounding to 8 digits, 17-digit values (such as `rho`
+  and the coefficients) of 1e16 and above, and 6-digit output from 100,000 to
+  999,999. Models with such values that an earlier version saved are wrong on
+  disk: train and save them again with this version.
+- `Cargo.lock` now pins `serde_json` and `serde` to versions without known
+  advisories or yanked releases. `serde_json` is a development dependency only,
+  and projects that depend on `libsvm-rs` resolve their own lockfile.
+
 ## [0.9.2] - 2026-10-31
 
 ### Changed
@@ -327,6 +343,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Parameter validation with ν-SVC feasibility check
 - 38 tests
 
+[0.9.3]: https://github.com/machine-made/libsvm-rs/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/machine-made/libsvm-rs/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/machine-made/libsvm-rs/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/machine-made/libsvm-rs/compare/v0.8.1...v0.9.0

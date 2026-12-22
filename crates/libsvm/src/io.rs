@@ -94,7 +94,12 @@ impl fmt::Display for Gfmt {
                 p + (-1 - exp) as usize
             };
             let s = format!("{:.prec$}", v, prec = decimal_places);
-            let s = s.trim_end_matches('0').trim_end_matches('.');
+            // Integer zeros are significant; only fractional ones can go.
+            let s = if s.contains('.') {
+                s.trim_end_matches('0').trim_end_matches('.')
+            } else {
+                &s
+            };
             write!(f, "{}", s)
         }
     }
@@ -1331,6 +1336,45 @@ mod tests {
             .join("..")
             .join("..")
             .join("data")
+    }
+
+    #[test]
+    fn fixed_g_format_keeps_integer_trailing_zeros() {
+        assert_eq!(format_17g(95_859_256_024_578_960.0), "95859256024578960");
+        assert_eq!(format_g(100_000.0), "100000");
+        assert_eq!(format_g(-123_450.0), "-123450");
+        assert_eq!(format!("{}", fmt_8g(10_000_000.0)), "10000000");
+        assert_eq!(format!("{}", fmt_8g(19_999_999.6)), "20000000");
+        assert_eq!(format_g(1000.0), "1000");
+        assert_eq!(format_17g(1000.5), "1000.5");
+    }
+
+    #[test]
+    fn saved_model_keeps_support_vector_values_with_trailing_zeros() {
+        let values = [1e7, 2e7, 3e7, 6e7, 7e7, 8e7];
+        let problem = SvmProblem {
+            labels: vec![-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+            instances: values
+                .iter()
+                .map(|&value| vec![SvmNode { index: 1, value }])
+                .collect(),
+        };
+        let param = SvmParameter {
+            gamma: 1e-15,
+            ..Default::default()
+        };
+        let model = crate::train::svm_train(&problem, &param);
+        let mut saved = Vec::new();
+        save_model_to_writer(&mut saved, &model).unwrap();
+        let loaded = load_model_from_reader(&saved[..]).unwrap();
+
+        assert_eq!(model.sv, loaded.sv);
+        for x in &problem.instances {
+            assert_eq!(
+                crate::predict::predict(&model, x),
+                crate::predict::predict(&loaded, x)
+            );
+        }
     }
 
     #[test]
