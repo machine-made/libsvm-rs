@@ -305,6 +305,17 @@ impl<'a> Kernel<'a> {
         self.x_square.as_deref()
     }
 
+    /// Estimate the cost of one entry of column `i`, in visited nodes.
+    #[cfg(feature = "rayon")]
+    pub(crate) fn visits_per_row(&self, i: usize) -> usize {
+        match self.kernel_type {
+            // One table read, however long the row is.
+            KernelType::Precomputed => 1,
+            // The constant stands for `exp`, `tanh` or `powi` and the loop around the row.
+            _ => self.x.get(i).map_or(0, |row| row.len()).saturating_add(8),
+        }
+    }
+
     /// Evaluate one kernel from two rows that the caller already selected.
     ///
     /// `sq_i` and `sq_j` are the precomputed squared norms. `None` selects the sparse distance.

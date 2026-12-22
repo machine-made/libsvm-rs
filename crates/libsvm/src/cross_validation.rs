@@ -77,7 +77,7 @@ fn evaluate_fold(
     };
 
     #[cfg(feature = "rayon")]
-    let submodel = crate::with_suppressed_info(|| svm_train(&subprob, param));
+    let submodel = crate::in_parallel_fold(|| svm_train(&subprob, param));
     #[cfg(not(feature = "rayon"))]
     let submodel = svm_train(&subprob, param);
 
