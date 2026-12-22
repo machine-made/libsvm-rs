@@ -10,8 +10,66 @@
 use crate::cache::{Cache, Qfloat};
 use crate::kernel::Kernel;
 use crate::types::{SvmNode, SvmParameter};
+#[cfg(feature = "rayon")]
+use rayon::prelude::*;
 
-/// Fill one label-scaled kernel tail.
+/// Smallest share of a kernel column for one worker, in node visits. A smaller share costs more
+/// to hand over than to compute.
+#[cfg(feature = "rayon")]
+const MIN_SHARE: usize = 32_768;
+
+/// Return the rows per worker, or `None` when one thread computes the column faster.
+#[cfg(feature = "rayon")]
+fn rows_per_worker(rows: usize, visits_per_row: usize, workers: usize) -> Option<usize> {
+    let smallest = MIN_SHARE.div_ceil(visits_per_row.max(1));
+    let share = rows.div_ceil(workers.max(1)).max(smallest);
+    (share < rows).then_some(share)
+}
+
+/// Compute the tail of column `i`, which begins at row `start`, with `fill`.
+///
+/// `fill` gets a part of the tail and the row where the part begins. With the `rayon` feature,
+/// several workers share a large tail. Each entry depends on its own row only, so the split
+/// cannot change a bit.
+#[cfg_attr(
+    not(feature = "rayon"),
+    expect(
+        unused_variables,
+        reason = "only the parallel split needs the column cost"
+    )
+)]
+#[cfg_attr(
+    feature = "rayon",
+    expect(
+        clippy::arithmetic_side_effects,
+        reason = "each part begins inside the column, so its row number fits"
+    )
+)]
+fn fill_tail(
+    tail: &mut [Qfloat],
+    start: usize,
+    i: usize,
+    kernel: &Kernel<'_>,
+    fill: impl Fn(&mut [Qfloat], usize) + Sync,
+) {
+    #[cfg(feature = "rayon")]
+    {
+        let workers = if crate::inside_parallel_fold() {
+            1
+        } else {
+            rayon::current_num_threads()
+        };
+        if let Some(share) = rows_per_worker(tail.len(), kernel.visits_per_row(i), workers) {
+            tail.par_chunks_mut(share)
+                .enumerate()
+                .for_each(|(k, part)| fill(part, start + k * share));
+            return;
+        }
+    }
+    fill(tail, start);
+}
+
+/// Fill a part of a label-scaled kernel column, from row `start`.
 #[inline]
 #[expect(
     clippy::cast_possible_truncation,
@@ -21,37 +79,33 @@ use crate::types::{SvmNode, SvmParameter};
     clippy::indexing_slicing,
     reason = "the caller passes a column inside the training set and a tail inside that column"
 )]
-fn fill_labeled(
-    data: &mut [Qfloat],
-    start: usize,
-    end: usize,
-    i: usize,
-    y: &[i8],
-    kernel: &Kernel<'_>,
-) {
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "the part lies inside the column, so its end fits"
+)]
+fn fill_labeled(part: &mut [Qfloat], start: usize, i: usize, y: &[i8], kernel: &Kernel<'_>) {
+    let end = start + part.len();
     let yi = f64::from(y[i]);
     let rows = kernel.rows();
     let xi = rows[i];
     let x_tail = &rows[start..end];
     let y_tail = &y[start..end];
-    let data_tail = &mut data[start..end];
     if let Some(sq) = kernel.squares() {
         let sq_i = sq[i];
         let sq_tail = &sq[start..end];
-        for (((slot, &yj), xj), &sq_j) in data_tail.iter_mut().zip(y_tail).zip(x_tail).zip(sq_tail)
-        {
+        for (((slot, &yj), xj), &sq_j) in part.iter_mut().zip(y_tail).zip(x_tail).zip(sq_tail) {
             let kval = kernel.pair(xi, xj, Some(sq_i), Some(sq_j));
             *slot = (yi * f64::from(yj) * kval) as Qfloat;
         }
         return;
     }
-    for ((slot, &yj), xj) in data_tail.iter_mut().zip(y_tail).zip(x_tail) {
+    for ((slot, &yj), xj) in part.iter_mut().zip(y_tail).zip(x_tail) {
         let kval = kernel.pair(xi, xj, None, None);
         *slot = (yi * f64::from(yj) * kval) as Qfloat;
     }
 }
 
-/// Fill one plain kernel tail.
+/// Fill a part of a plain kernel column, from row `start`.
 #[inline]
 #[expect(
     clippy::cast_possible_truncation,
@@ -61,20 +115,24 @@ fn fill_labeled(
     clippy::indexing_slicing,
     reason = "the caller passes a column inside the training set and a tail inside that column"
 )]
-fn fill_plain(data: &mut [Qfloat], start: usize, end: usize, i: usize, kernel: &Kernel<'_>) {
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "the part lies inside the column, so its end fits"
+)]
+fn fill_plain(part: &mut [Qfloat], start: usize, i: usize, kernel: &Kernel<'_>) {
+    let end = start + part.len();
     let rows = kernel.rows();
     let xi = rows[i];
     let x_tail = &rows[start..end];
-    let data_tail = &mut data[start..end];
     if let Some(sq) = kernel.squares() {
         let sq_i = sq[i];
         let sq_tail = &sq[start..end];
-        for ((slot, xj), &sq_j) in data_tail.iter_mut().zip(x_tail).zip(sq_tail) {
+        for ((slot, xj), &sq_j) in part.iter_mut().zip(x_tail).zip(sq_tail) {
             *slot = kernel.pair(xi, xj, Some(sq_i), Some(sq_j)) as Qfloat;
         }
         return;
     }
-    for (slot, xj) in data_tail.iter_mut().zip(x_tail) {
+    for (slot, xj) in part.iter_mut().zip(x_tail) {
         *slot = kernel.pair(xi, xj, None, None) as Qfloat;
     }
 }
@@ -237,12 +295,15 @@ impl QMatrix for SvcQ<'_> {
     /// The call panics when `len` is longer than the training set.
     #[expect(
         clippy::indexing_slicing,
-        reason = "the cache grows the row to the requested length before this slice"
+        reason = "the cache grows the row to the requested length before these slices"
     )]
     fn get_q(&mut self, i: usize, len: usize) -> &[Qfloat] {
         let (data, start) = self.cache.get_data(i, len);
         if start < len {
-            fill_labeled(data, start, len, i, &self.y, &self.kernel);
+            let (kernel, y) = (&self.kernel, &self.y);
+            fill_tail(&mut data[start..len], start, i, kernel, |part, first| {
+                fill_labeled(part, first, i, y, kernel);
+            });
         }
         &data[..len]
     }
@@ -331,12 +392,15 @@ impl QMatrix for OneClassQ<'_> {
     /// The call panics when `len` is longer than the training set.
     #[expect(
         clippy::indexing_slicing,
-        reason = "the cache grows the row to the requested length before this slice"
+        reason = "the cache grows the row to the requested length before these slices"
     )]
     fn get_q(&mut self, i: usize, len: usize) -> &[Qfloat] {
         let (data, start) = self.cache.get_data(i, len);
         if start < len {
-            fill_plain(data, start, len, i, &self.kernel);
+            let kernel = &self.kernel;
+            fill_tail(&mut data[start..len], start, i, kernel, |part, first| {
+                fill_plain(part, first, i, kernel);
+            });
         }
         &data[..len]
     }
@@ -483,7 +547,10 @@ impl QMatrix for SvrQ<'_> {
         // Fetch (or fill) the full kernel row for the real data index.
         let (data, start) = self.cache.get_data(real_i, n);
         if start < n {
-            fill_plain(data, start, n, real_i, &self.kernel);
+            let kernel = &self.kernel;
+            fill_tail(&mut data[start..n], start, real_i, kernel, |part, first| {
+                fill_plain(part, first, real_i, kernel);
+            });
         }
 
         // Each stored index stays below `n`.
@@ -526,6 +593,17 @@ mod tests {
             .iter()
             .map(|&(i, v)| SvmNode { index: i, value: v })
             .collect()
+    }
+
+    #[cfg(feature = "rayon")]
+    #[test]
+    fn only_a_column_with_enough_work_is_split() {
+        // heart_scale: 270 rows of about 13 nodes stay on one thread.
+        assert_eq!(rows_per_worker(270, 21, 4), None);
+        assert_eq!(rows_per_worker(700, 158, 4), Some(208));
+        assert_eq!(rows_per_worker(100_000, 158, 4), Some(25_000));
+        assert_eq!(rows_per_worker(100_000, 158, 1), None);
+        assert_eq!(rows_per_worker(0, 0, 0), None);
     }
 
     fn copy_prefix(dest: &mut [f32], src: &[f32], n: usize) {

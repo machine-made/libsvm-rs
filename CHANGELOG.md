@@ -7,6 +7,7 @@
 - Added full-precision model and prediction drivers for `scripts/parity_ulp.sh`; on Linux x86-64 against pinned C LIBSVM v337, all seven output classes matched across 392 models and 6,388,950 values at zero ULP, with zero C `-O0`/`-O2` spread; the report records per-class tolerances and capture precision.
 - Added `scripts/compare_tool_bytes.py`, which runs the C tools and the Rust tools on random data and compares every output file byte for byte
 - Added `set_message_handler`, which corresponds to `svm_set_print_string_function` of C LIBSVM and receives solver progress and warnings
+- Added parallel training to the `rayon` feature: several threads compute one large kernel column, and the model stays the same in every bit; small problems and the default build stay on one thread
 - Fixed the library text formatter, which could remove integer trailing zeros in fixed notation: `95859256024578960` became `9585925602457896`, ten times too small.
 - Fixed predictions with three or more classes when two classes tie for the most votes; `predict` and `svm-predict-rs` returned the last tied class, and now return the first, as C LIBSVM does
 - Fixed the fold shuffle of a class with one member; it now draws one random value, as in C, which changes later stratified cross-validation folds for problems with such a class

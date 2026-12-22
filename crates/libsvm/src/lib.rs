@@ -67,7 +67,7 @@
 //!
 //! ## Features
 //!
-//! `rayon` enables parallel cross-validation and binary probability calibration folds.
+//! `rayon` enables parallel kernel columns in training, parallel cross-validation and parallel binary probability calibration folds.
 //! `serde` enables model and parameter serialization; model deserialization checks structure.
 //! Both features are off by default.
 //! See the feature flags below for memory use and interchange details.
@@ -128,7 +128,8 @@
 //!
 //! ## Feature Flags
 //!
-//! - `rayon` — Enable parallel cross-validation (off by default), including
+//! - `rayon` — Compute large kernel columns on several threads during training,
+//!   and enable parallel cross-validation (off by default), including
 //!   probability-calibration CV folds for binary SVC models. Fold assignment
 //!   remains serial and deterministic, then each fold trains on an
 //!   independent worker. Per-fold training diagnostics are suppressed while the
@@ -237,17 +238,37 @@ fn send(message: Message<'_>) {
 }
 
 #[cfg(feature = "rayon")]
-pub(crate) fn with_suppressed_info<T>(f: impl FnOnce() -> T) -> T {
-    struct SuppressInfoGuard;
+thread_local! {
+    static INSIDE_PARALLEL_FOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
-    impl Drop for SuppressInfoGuard {
+/// Tell whether this thread trains one fold of several that run at the same time.
+///
+/// Such a training stays on its thread. If it split its own work, a waiting thread could start
+/// another fold, and more kernel caches than threads would exist at once.
+#[cfg(feature = "rayon")]
+pub(crate) fn inside_parallel_fold() -> bool {
+    INSIDE_PARALLEL_FOLD.get()
+}
+
+/// Train one fold of a parallel cross-validation, without messages.
+#[cfg(feature = "rayon")]
+pub(crate) fn in_parallel_fold<T>(f: impl FnOnce() -> T) -> T {
+    struct Guard {
+        outer: bool,
+    }
+
+    impl Drop for Guard {
         fn drop(&mut self) {
+            INSIDE_PARALLEL_FOLD.set(self.outer);
             SUPPRESS_INFO_DEPTH.fetch_sub(1, Ordering::Relaxed);
         }
     }
 
     SUPPRESS_INFO_DEPTH.fetch_add(1, Ordering::Relaxed);
-    let _guard = SuppressInfoGuard;
+    let _guard = Guard {
+        outer: INSIDE_PARALLEL_FOLD.replace(true),
+    };
     f()
 }
 
