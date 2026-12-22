@@ -953,6 +953,7 @@ pub fn load_model_from_reader_with_options(
     let mut total_sv: usize = 0;
     let mut rho: Vec<f64> = Vec::new();
     let mut label: Vec<i32> = Vec::new();
+    let (mut has_prob_a, mut has_prob_b) = (false, false);
     let mut prob_a: Vec<f64> = Vec::new();
     let mut prob_b: Vec<f64> = Vec::new();
     let mut prob_density_marks: Vec<f64> = Vec::new();
@@ -1063,11 +1064,11 @@ pub fn load_model_from_reader_with_options(
             }
             "probA" => {
                 prob_a = parse_multiple(&mut parts, line_num, "probA")?;
-                // A single class has no value here, so the keyword is the only record.
-                param.probability |= prob_a.is_empty() && nr_class == 1;
+                has_prob_a = true;
             }
             "probB" => {
                 prob_b = parse_multiple(&mut parts, line_num, "probB")?;
+                has_prob_b = true;
             }
             "prob_density_marks" => {
                 prob_density_marks = parse_multiple(&mut parts, line_num, "prob_density_marks")?;
@@ -1195,6 +1196,10 @@ pub fn load_model_from_reader_with_options(
         }
         sv.push(nodes);
     }
+
+    // A single class has no value after the keywords, so the two keywords are the only record.
+    param.probability |=
+        nr_class == 1 && has_prob_a && has_prob_b && prob_a.is_empty() && prob_b.is_empty();
 
     let model = SvmModel {
         param,

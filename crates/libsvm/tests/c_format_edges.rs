@@ -155,6 +155,22 @@ fn single_class_probability_model_matches_c() {
 }
 
 #[test]
+fn single_class_probability_needs_both_keywords() {
+    for (keywords, expected) in [
+        ("probA\nprobB\n", true),
+        ("probA\n", false),
+        ("probB\n", false),
+    ] {
+        let text = format!(
+            "svm_type c_svc\nkernel_type linear\nnr_class 1\ntotal_sv 0\nrho\nlabel 7\n\
+             {keywords}nr_sv 0\nSV\n"
+        );
+        let model = load_model_from_reader(text.as_bytes()).unwrap();
+        assert_eq!(model.has_probability_model(), expected, "{keywords:?}");
+    }
+}
+
+#[test]
 fn one_class_training_accepts_any_number_of_labels() {
     let mut rows = problem("1 1:0 2:1\n");
     rows.instances = (0..20)

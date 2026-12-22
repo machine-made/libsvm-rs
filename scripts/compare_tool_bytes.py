@@ -26,7 +26,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 C_DIR = ROOT / "vendor/libsvm"
-RUST_DIR = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "release"
+# The tools run in a temporary directory, so a relative target directory must not stay relative.
+RUST_DIR = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve() / "release"
+# The step that writes each output file.
+WRITER = {"params": "scale -s", "model": "train", "predictions": "predict"}
 
 
 def feature_value(rng: random.Random, magnitude: int) -> str:
@@ -62,9 +65,15 @@ def write_data(rng: random.Random, path: Path, svm_type: int, kernel: int) -> No
     path.write_text("\n".join(lines) + "\n")
 
 
-def run(args: list[str], cwd: Path) -> tuple[int, bytes, bytes]:
-    """Return the exit status and both outputs; the wording of a fatal error may differ."""
-    done = subprocess.run(args, cwd=cwd, capture_output=True, timeout=5, check=False)
+def run(args: list[str], cwd: Path) -> tuple[int, bytes, bytes] | None:
+    """Return the exit status and both outputs, or None when the tool ran past the time limit.
+
+    The wording of a fatal error may differ, so its standard error counts as empty.
+    """
+    try:
+        done = subprocess.run(args, cwd=cwd, capture_output=True, timeout=5, check=False)
+    except subprocess.TimeoutExpired:
+        return None
     return done.returncode, done.stdout, b"" if done.returncode else done.stderr
 
 
@@ -85,16 +94,8 @@ def without_nan_sign(text: bytes) -> bytes:
     return text.replace(b"-nan", b"nan")
 
 
-def run_case(seed: int) -> list[str] | None:
-    """Return what differs in one case, or None when a solver ran past the time limit."""
-    try:
-        return compare_case(seed)
-    except subprocess.TimeoutExpired:
-        return None
-
-
-def compare_case(seed: int) -> list[str]:
-    """Run one case with both tool sets and return what differs."""
+def run_case(seed: int) -> tuple[list[str], bool]:
+    """Run one case; return what differs and whether every step finished in time."""
     rng = random.Random(seed)
     svm_type = rng.randrange(5)
     kernel = rng.randrange(4)
@@ -143,7 +144,11 @@ def compare_case(seed: int) -> list[str]:
                 if p.name in ("params", "model", "predictions") and p.stat().st_size
             }
             outputs[side] = {**steps, **files}
+        late = {step for steps in outputs.values() for step, result in steps.items() if result is None}
         for key in sorted(outputs["c"].keys() | outputs["rust"].keys()):
+            # A late step says nothing, but the other steps of the case still count.
+            if WRITER.get(key, key) in late:
+                continue
             c, rust = outputs["c"].get(key), outputs["rust"].get(key)
             if isinstance(c, bytes):
                 c, rust = without_nan_sign(without_known_differences(c)), without_nan_sign(rust or b"")
@@ -151,7 +156,7 @@ def compare_case(seed: int) -> list[str]:
                 c = (c[0], without_nan_sign(without_known_differences(c[1])), c[2])
             if c != rust:
                 problems.append(f"seed {seed} {key}: train {' '.join(train)}\n  C    {c!r:.300}\n  Rust {rust!r:.300}")
-    return problems
+    return problems, not late
 
 
 def main() -> int:
@@ -168,14 +173,14 @@ def main() -> int:
             sys.exit(f"{path} is missing; build both tool sets first, as --help shows")
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
         results = list(pool.map(run_case, range(args.seed, args.seed + args.cases)))
-    failed = [problems for problems in results if problems]
+    failed = [problems for problems, _ in results if problems]
     for problem in [p for problems in failed for p in problems][: args.show]:
         print(problem)
-    unfinished = results.count(None)
+    unfinished = sum(not complete and not problems for problems, complete in results)
     finished = args.cases - unfinished
     print(
         f"tool bytes: {finished - len(failed)} of {finished} cases identical, "
-        f"{unfinished} not compared because a solver ran past 5 seconds"
+        f"{unfinished} not compared in full because a solver ran past 5 seconds"
     )
     # A run that compared little must not pass.
     return bool(failed) or finished < args.cases * 0.9

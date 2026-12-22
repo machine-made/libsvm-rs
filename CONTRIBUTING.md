@@ -8,8 +8,9 @@ Send all changes as pull requests. Do not push to `main`.
 
 ## Gates
 
-The list below is the CI gate list. Each pull request must pass these gates.
-Run the same commands on your machine before you open the pull request.
+Each pull request must pass these gates.
+Run the commands on your machine before you open the pull request, because the
+CI does not run all of them.
 
 ```
 # CI MSRV job
