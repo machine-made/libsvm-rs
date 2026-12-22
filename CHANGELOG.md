@@ -30,6 +30,7 @@
 - Changed the minimum Rust version from 1.80 to 1.85, because edition 2024 needs it
 - Changed training, prediction, metric and model-getter functions to carry `#[must_use]`, so a caller that drops their result gets a warning
 - Changed inputs that earlier versions tolerated to panic with a message; one case is regression training with more labels than instances; another is prediction with a hand-built model whose `n_sv` sums to less than its support vector count; the documented requirements do not change
+- Improved the parity statement in the README and the guides, which now gives the measured result: no difference in any bit on Linux x86-64
 - Changed the library to print nothing by itself; before, training wrote its progress to standard error; call `set_message_handler` to receive it
 - Changed the repository settings to enable GitHub issues again; `NOTICE` points bug reports and ideas to the issue tracker, and `NOTICE` and `SECURITY.md` keep vulnerability reports on the private advisory form
 

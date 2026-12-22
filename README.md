@@ -11,8 +11,7 @@ when you want LIBSVM's model and data formats without linking the C/C++ library.
 It covers the same SVM types, kernels, sparse text format, model files, and
 command-line tools as upstream.
 
-The aim is numerical equivalence, not bitwise identity. A verification pipeline
-checks this implementation against a pinned upstream LIBSVM build across
+The aim is the same numbers as C LIBSVM. A verification pipeline checks this implementation against a pinned upstream LIBSVM build across
 classification, regression, one-class, probability, and precomputed-kernel
 cases, and CI compile-checks the core crate for `wasm32-unknown-unknown`.
 
@@ -447,11 +446,15 @@ python3 examples/common/make_comparison_figure.py --root . --out examples/compar
 
 ### Parity Claim
 
-No hard differential failures under the default policy, with a small set of
-documented, justified warnings — good parity evidence, though not bitwise
-identity across all modes. The residual drift comes from training-side numerics
-(floating-point accumulation order, shrinking-heuristic timing), not from
-prediction logic.
+On Linux x86-64, with the C reference built without fused multiply-add, the
+parity suite finds no difference in any bit: 392 models and 6,388,950 values,
+from model files to decision values and probabilities. Other compilers and
+processors round differently, so the promise there is numerical equivalence
+within the [tolerance policy](reference/tolerance_policy.md).
+
+`scripts/parity_ulp.sh` repeats the measurement, and
+`scripts/compare_tool_bytes.py` compares the text of the command-line tools
+byte for byte on random data.
 
 ---
 
@@ -463,28 +466,27 @@ solver, the design decisions, and the notes on numerical equivalence.
 
 ## Test Coverage
 
-| Category | Tests | Description |
-|----------|-------|-------------|
-| Cache | 7 | LRU eviction, extend, swap with column updates |
-| Kernel | 12 | All kernel types, struct/standalone agreement, sparse dot product |
-| QMatrix | 4 | SvcQ sign/symmetry, OneClassQ, SvrQ double buffer |
-| I/O | 48 | Problem parsing, model roundtrip, C format compatibility, `LoadOptions` caps, malformed-header rejection |
-| Types | 14 | Parameter validation, nu-SVC feasibility checks |
-| Builder | 7 | `SvmParameterBuilder` validation and defaults |
-| Predict | 5 | Heart_scale accuracy, C svm-predict output comparison |
-| Train | 8 | C-SVC, multiclass, nu-SVC, one-class, epsilon-SVR, nu-SVR |
-| Probability | 10 | Sigmoid fitting, binary/multiclass/regression probability |
-| Cross-validation | 6 | Stratified CV, classification accuracy, regression MSE |
-| Property | 6 | Proptest-based invariant checks (random params/data) |
-| Metrics | 6 | Regression MSE/R², classification accuracy, edge cases |
-| Util | 9 | group_classes, parse_feature_index, shuffle_range |
-| Malicious input | 20 | Hostile problem files, model files, and serde payloads are rejected |
-| Serde | 4 | JSON roundtrip of models; enums keep LIBSVM integer codes |
-| Rayon parity | 1 | Cross-validation output matches one bit-level snapshot with and without `rayon` |
-| CLI integration | 28 | Train/predict/scale end-to-end, flag permutation fuzzing |
-| Doc tests | 8 | Examples in the API docs (1 ignored) |
-| Differential | 250 | Full Rust-vs-C comparison matrix (via external suite) |
-| **Unit/integration/doc** | **202 pass, 1 ignored** | `cargo test --workspace --all-features` |
+| Category | Description |
+|----------|-------------|
+| Cache | LRU eviction, extend, swap with column updates |
+| Kernel | All kernel types, struct/standalone agreement, sparse dot product |
+| QMatrix | SvcQ sign/symmetry, OneClassQ, SvrQ double buffer |
+| I/O | Problem parsing, model roundtrip, C format compatibility, `LoadOptions` caps, malformed-header rejection |
+| Types | Parameter validation, nu-SVC feasibility checks |
+| Builder | `SvmParameterBuilder` validation and defaults |
+| Predict | Heart_scale accuracy, C svm-predict output comparison |
+| Train | C-SVC, multiclass, nu-SVC, one-class, epsilon-SVR, nu-SVR |
+| Probability | Sigmoid fitting, binary/multiclass/regression probability |
+| Cross-validation | Stratified CV, classification accuracy, regression MSE |
+| Property | Proptest-based invariant checks (random params/data) |
+| Metrics | Regression MSE/R², classification accuracy, edge cases |
+| Util | group_classes, parse_feature_index, shuffle_range |
+| Malicious input | Hostile problem files, model files, and serde payloads are rejected |
+| Serde | JSON roundtrip of models; enums keep LIBSVM integer codes |
+| Rayon parity | Cross-validation output matches one bit-level snapshot with and without `rayon` |
+| CLI integration | Train/predict/scale end-to-end, flag permutation fuzzing |
+| Doc tests | Examples in the API docs |
+| Differential | Full Rust-vs-C comparison matrix (via external suite) |
 
 Coverage metrics: 93.24% line coverage, 94.35% function coverage (library crate), from [`reference/coverage_report.md`](reference/coverage_report.md).
 

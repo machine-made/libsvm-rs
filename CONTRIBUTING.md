@@ -15,6 +15,7 @@ Run the same commands on your machine before you open the pull request.
 # CI MSRV job
 cargo +1.85.0 build --locked --all-features
 
+python3 scripts/check_rules.py .
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 
@@ -26,6 +27,7 @@ cargo test --locked --no-default-features
 cargo test --locked --features rayon
 cargo test --doc --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
+cargo deny --locked check
 
 cargo build --release --locked -p svm-train-rs -p svm-predict-rs -p svm-scale-rs
 bash scripts/compare_references.sh
