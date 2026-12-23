@@ -2,7 +2,7 @@
 
 This guide maps an existing C LIBSVM workflow to the Rust-native `libsvm-rs` crate and CLI tools. It is for users of upstream LIBSVM, direct `svm.h` calls, or Rust FFI wrappers such as `libsvm-sys2`.
 
-Parity here means numerical equivalence within the project tolerance policy, not bitwise identity. The same framing is used in the README: the differential suite has no hard failures under the default policy, with a small set of documented warnings; residual drift comes from training-side floating-point numerics, not prediction logic. See [`../reference/tolerance_policy.md`](../reference/tolerance_policy.md) and [`../reference/differential_report.md`](../reference/differential_report.md).
+On Linux x86-64, with the C reference built without fused multiply-add, the parity suite finds no difference in any bit. Other compilers and processors round differently, so the promise there is numerical equivalence within the project tolerance policy. See [`../reference/tolerance_policy.md`](../reference/tolerance_policy.md) and [`../reference/differential_report.md`](../reference/differential_report.md).
 
 ## 1. CLI mapping
 
@@ -106,7 +106,7 @@ Problem files, model files, and scale-parameter files keep the LIBSVM text forma
 - `svm-scale-rs` reads and writes the same scale-parameter file shape used by `svm-scale` (`y` section when target scaling is enabled, then `x` bounds and feature ranges).
 - Precomputed-kernel problem rows follow the upstream convention: feature index `0` stores the sample id, and positive indices hold kernel values.
 
-The compatibility claim is not bitwise identity. It is numerical equivalence within the documented tolerances, with the same wording as the README parity claim: no hard differential failures under the default policy, documented warnings where training numerics drift slightly, and prediction logic cross-checked. Use upstream LIBSVM directly if your process requires bit-for-bit identity.
+The compatibility claim is bit-for-bit identity on Linux x86-64 with a C reference built without fused multiply-add, and numerical equivalence within the documented tolerances on other platforms. If your process needs bit-for-bit identity on another platform, run `scripts/parity_ulp.sh` there first.
 
 ## 5. Migrating from `libsvm-sys2` or the `libsvm` crate
 

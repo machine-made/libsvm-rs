@@ -16,14 +16,14 @@
 - Fixed `load_problem` reading a number that is too large, such as `1e999`, as infinity, which gave a model of NaN; it now returns an error that names the line, as `svm-train` does
 - Fixed `check_parameter` and `SvmParameter::validate` accepting NaN; they now return an error that names the parameter or the row, also for an infinite feature, an infinite `gamma`, `coef0` or `p`, and a class label outside the `i32` range
 - Fixed one-class training panicking when the problem has fewer labels than rows; it ignores the labels and now accepts any number of them
-- Fixed the command-line tools stopping without a model, predictions or scaled data when they cannot write a message, for example to a closed pipe or a full disk; the message is lost, and the result is complete
+- Fixed the command-line tools stopping without a model, predictions or scaled data when they cannot write a message, for example to a closed pipe or a full disk; the message is lost, and the result is complete; `svm-train-rs -v` saves no file, so it ends with an error when it cannot print its result
 - Fixed numbers next to a power of ten in model files, scaling files and `format_g`, for example `9.9999999999999991e-05` and `1e+06`; the text is now the same as C `printf`
 - Fixed `svm-scale-rs` writing rows without a label, or with a value replaced by zero, when it could not read the input; it now names a line that it cannot parse and stops before it writes data, and it also stops for a damaged `-r` file
 - Fixed `svm-scale-rs` panicking when the reader of its output closes early, for example `svm-scale-rs data | head`
 - Fixed `svm-train-rs` and `svm-predict-rs` refusing files above 64 MiB; the tools now read files of any size, as C does, and the library loaders keep their default limits
 - Fixed `svm-predict-rs` writing its accuracy and error summary to standard error; it now writes to standard output, as C does, and `-q` still turns it off
 - Fixed the header of one-class probability output in `svm-predict-rs`, which is now `label normal outlier`, as in C
-- Fixed the solver progress of `svm-train-rs`, which now goes to standard output and has every line of `svm-train`, such as `nu = 0.431029`; `-q` now keeps warnings on standard error, as in C
+- Fixed the solver progress of `svm-train-rs`, which now goes to standard output and has every line of `svm-train`, such as `nu = 0.431029`; progress marks appear while training runs; `-q` now keeps warnings on standard error, as in C
 - Improved the public API examples, which now compile and cover parameter building, model access, kernels, solvers, probability, and memory-backed I/O
 - Improved training, prediction, probability, model I/O, cross-validation, utilities, and types: they lost their module-wide indexing and integer arithmetic exemptions, private code checks lengths before hot loops, and public signatures stay unchanged
 - Improved the kernel, the cache, and the Q matrix: they lost their module-wide exemptions for indexing and for integer arithmetic, checked access replaced raw indexing in private code, and each remaining raw access kept one single-site exception that named the guarantee
@@ -31,6 +31,7 @@
 - Changed the minimum Rust version from 1.80 to 1.85, because edition 2024 needs it
 - Changed training, prediction, metric and model-getter functions to carry `#[must_use]`, so a caller that drops their result gets a warning
 - Changed inputs that earlier versions tolerated to panic with a message; one case is regression training with more labels than instances; another is prediction with a hand-built model whose `n_sv` sums to less than its support vector count; the documented requirements do not change
+- Improved the parity statement in the README and the guides, which now gives the measured result: no difference in any bit on Linux x86-64
 - Changed the library to print nothing by itself; before, training wrote its progress to standard error; call `set_message_handler` to receive it
 - Changed the repository settings to enable GitHub issues again; `NOTICE` points bug reports and ideas to the issue tracker, and `NOTICE` and `SECURITY.md` keep vulnerability reports on the private advisory form
 

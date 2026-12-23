@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use libsvm_rs::io::load_problem_from_reader;
 use libsvm_rs::predict::predict;
 use libsvm_rs::train::svm_train;
