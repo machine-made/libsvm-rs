@@ -384,3 +384,27 @@ fn closed_output_pipe_does_not_panic() {
     let output = child.wait_with_output().unwrap();
     assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
 }
+
+/// The restore file does not name feature 2, which gives a warning.
+#[cfg(unix)]
+#[test]
+fn closed_standard_error_keeps_the_scaled_data() {
+    use std::process::Stdio;
+    let dir = unique_tmp_dir("svm-scale-closed");
+    fs::write(dir.join("params"), "x\n-1 1\n1 0 4\n").unwrap();
+    fs::write(dir.join("data"), "1 1:4 2:5\n2 1:0 2:7\n").unwrap();
+    let mut child = Command::new(bin_path())
+        .args(["-r", "params", "data"])
+        .current_dir(&dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stderr.take());
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "1 1:1 \n2 1:-1 \n"
+    );
+}

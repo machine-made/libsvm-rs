@@ -32,13 +32,13 @@ fn load_problem(path: &str) -> Result<SvmProblem, SvmError> {
 fn print_message(message: Message<'_>) {
     match message {
         Message::Progress(text) => say(format_args!("{text}")),
-        Message::Warning(text) => eprint!("{text}"),
+        Message::Warning(text) => complain(format_args!("{text}")),
     }
 }
 
 fn print_warning(message: Message<'_>) {
     if let Message::Warning(text) = message {
-        eprint!("{text}");
+        complain(format_args!("{text}"));
     }
 }
 
@@ -46,6 +46,11 @@ fn print_warning(message: Message<'_>) {
 /// C tool, but this tool continues, so that it still writes its result file.
 fn say(text: fmt::Arguments<'_>) {
     let _ = io::stdout().write_fmt(text);
+}
+
+/// Prints to standard error, and ignores a failed write for the same reason.
+fn complain(text: fmt::Arguments<'_>) {
+    let _ = io::stderr().write_fmt(text);
 }
 
 fn exit_with_help() -> ! {
@@ -125,16 +130,16 @@ fn main() {
         if flag.starts_with("-w") && flag.len() > 2 {
             // -wi weight: class label is in flag[2..]
             let label: i32 = flag[2..].parse().unwrap_or_else(|_| {
-                eprintln!("Unknown option: {flag}");
+                complain(format_args!("Unknown option: {flag}\n"));
                 exit_with_help();
             });
             let weight: f64 = value.parse().unwrap_or_else(|_| {
-                eprintln!("Unknown option: {flag}");
+                complain(format_args!("Unknown option: {flag}\n"));
                 exit_with_help();
             });
             param.weight.push((label, weight));
         } else if flag.len() < 2 {
-            eprintln!("Unknown option: {flag}");
+            complain(format_args!("Unknown option: {flag}\n"));
             exit_with_help();
         } else {
             match flag.as_bytes()[1] {
@@ -192,12 +197,12 @@ fn main() {
                     cross_validation = true;
                     nr_fold = value.parse().unwrap_or(0);
                     if nr_fold < 2 {
-                        eprintln!("n-fold cross validation: n must >= 2");
+                        complain(format_args!("n-fold cross validation: n must >= 2\n"));
                         exit_with_help();
                     }
                 }
                 _ => {
-                    eprintln!("Unknown option: {flag}");
+                    complain(format_args!("Unknown option: {flag}\n"));
                     exit_with_help();
                 }
             }
@@ -222,7 +227,7 @@ fn main() {
 
     // Load problem
     let problem = load_problem(input_file).unwrap_or_else(|e| {
-        eprintln!("can't open input file {input_file}: {e}");
+        complain(format_args!("can't open input file {input_file}: {e}\n"));
         process::exit(1);
     });
 
@@ -245,7 +250,7 @@ fn main() {
 
     // Validate
     if let Err(e) = check_parameter(&problem, &param) {
-        eprintln!("ERROR: {e}");
+        complain(format_args!("ERROR: {e}\n"));
         process::exit(1);
     }
 
@@ -254,7 +259,7 @@ fn main() {
     } else {
         let model = svm_train(&problem, &param);
         save_model(Path::new(&model_file), &model).unwrap_or_else(|e| {
-            eprintln!("can't save model to file {model_file}: {e}");
+            complain(format_args!("can't save model to file {model_file}: {e}\n"));
             process::exit(1);
         });
     }

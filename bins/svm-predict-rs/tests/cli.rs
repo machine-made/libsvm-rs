@@ -314,3 +314,16 @@ fn closed_standard_output_keeps_the_predictions() {
         270
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn closed_standard_error_keeps_the_exit_status() {
+    use std::process::Stdio;
+    let mut child = Command::new(bin_path())
+        .args(["no-data", "no-model", "no-output"])
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stderr.take());
+    assert_eq!(child.wait().unwrap().code(), Some(1));
+}
