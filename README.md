@@ -172,7 +172,7 @@ library builds keep the single runtime dependency on `thiserror` unless you
 enable an optional feature:
 
 - `serde`: enables `Serialize`/`Deserialize` for model and parameter types.
-- `rayon`: enables parallel training on large problems and parallel cross-validation folds; serial behavior remains the
+- `rayon`: enables parallel cross-validation folds; serial behavior remains the
   default.
 
 ## Installation
@@ -496,7 +496,7 @@ Coverage metrics: 93.24% line coverage, 94.35% function coverage (library crate)
 ## Dependencies
 
 - **Runtime**: `thiserror` (error derive macros)
-- **Optional**: `serde` (feature-gated serialization), `rayon` (feature-gated parallel training and cross-validation)
+- **Optional**: `serde` (feature-gated serialization), `rayon` (feature-gated parallel cross-validation)
 - **Dev**: `criterion` (benchmarks), `proptest` (property-based testing)
 
 ## Known Limitations

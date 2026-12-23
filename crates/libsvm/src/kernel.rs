@@ -305,17 +305,6 @@ impl<'a> Kernel<'a> {
         self.x_square.as_deref()
     }
 
-    /// Estimate the cost of one entry of column `i`, in visited nodes.
-    #[cfg(feature = "rayon")]
-    pub(crate) fn visits_per_row(&self, i: usize) -> usize {
-        match self.kernel_type {
-            // One table read, however long the row is.
-            KernelType::Precomputed => 1,
-            // The constant stands for `exp`, `tanh` or `powi` and the loop around the row.
-            _ => self.x.get(i).map_or(0, |row| row.len()).saturating_add(8),
-        }
-    }
-
     /// Evaluate one kernel from two rows that the caller already selected.
     ///
     /// `sq_i` and `sq_j` are the precomputed squared norms. `None` selects the sparse distance.
@@ -562,19 +551,5 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(k_function(&x, &y, &param), 0.0);
-    }
-
-    #[cfg(feature = "rayon")]
-    #[test]
-    fn visits_grow_with_the_row_unless_the_kernel_is_a_table() {
-        let rows = vec![make_nodes(&[(0, 1.0), (1, 2.0), (2, 3.0)])];
-        for (kernel_type, visits) in [(KernelType::Precomputed, 1), (KernelType::Rbf, 11)] {
-            let param = SvmParameter {
-                kernel_type,
-                gamma: 1.0,
-                ..SvmParameter::default()
-            };
-            assert_eq!(Kernel::new(&rows, &param).visits_per_row(0), visits);
-        }
     }
 }

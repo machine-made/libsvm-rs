@@ -387,7 +387,7 @@ fn evaluate_binary_svc_probability_fold(
             instances: sub_instances,
         };
         #[cfg(feature = "rayon")]
-        let submodel = crate::in_parallel_fold(|| svm_train(&subprob, &subparam));
+        let submodel = crate::with_suppressed_info(|| svm_train(&subprob, &subparam));
         #[cfg(not(feature = "rayon"))]
         let submodel = svm_train(&subprob, &subparam);
 

@@ -67,7 +67,7 @@
 //!
 //! ## Features
 //!
-//! `rayon` enables parallel kernel columns in training, parallel cross-validation and parallel binary probability calibration folds.
+//! `rayon` enables parallel cross-validation and binary probability calibration folds.
 //! `serde` enables model and parameter serialization; model deserialization checks structure.
 //! Both features are off by default.
 //! See the feature flags below for memory use and interchange details.
@@ -128,8 +128,7 @@
 //!
 //! ## Feature Flags
 //!
-//! - `rayon` — Compute large kernel columns on several threads during training,
-//!   and enable parallel cross-validation (off by default), including
+//! - `rayon` — Enable parallel cross-validation (off by default), including
 //!   probability-calibration CV folds for binary SVC models. Fold assignment
 //!   remains serial and deterministic, then each fold trains on an
 //!   independent worker. Per-fold training diagnostics are suppressed while the
@@ -238,37 +237,17 @@ fn send(message: Message<'_>) {
 }
 
 #[cfg(feature = "rayon")]
-thread_local! {
-    static INSIDE_PARALLEL_FOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
+pub(crate) fn with_suppressed_info<T>(f: impl FnOnce() -> T) -> T {
+    struct SuppressInfoGuard;
 
-/// Tell whether this thread trains one fold of several that run at the same time.
-///
-/// Such a training stays on its thread. If it split its own work, a waiting thread could start
-/// another fold, and more kernel caches than threads would exist at once.
-#[cfg(feature = "rayon")]
-pub(crate) fn inside_parallel_fold() -> bool {
-    INSIDE_PARALLEL_FOLD.get()
-}
-
-/// Train one fold of a parallel cross-validation, without messages.
-#[cfg(feature = "rayon")]
-pub(crate) fn in_parallel_fold<T>(f: impl FnOnce() -> T) -> T {
-    struct Guard {
-        outer: bool,
-    }
-
-    impl Drop for Guard {
+    impl Drop for SuppressInfoGuard {
         fn drop(&mut self) {
-            INSIDE_PARALLEL_FOLD.set(self.outer);
             SUPPRESS_INFO_DEPTH.fetch_sub(1, Ordering::Relaxed);
         }
     }
 
     SUPPRESS_INFO_DEPTH.fetch_add(1, Ordering::Relaxed);
-    let _guard = Guard {
-        outer: INSIDE_PARALLEL_FOLD.replace(true),
-    };
+    let _guard = SuppressInfoGuard;
     f()
 }
 
@@ -312,27 +291,3 @@ pub use io::LoadOptions;
 pub use metrics::{accuracy_percentage, regression_metrics};
 /// Public LIBSVM-compatible types and helper functions.
 pub use types::*;
-
-#[cfg(all(test, feature = "rayon"))]
-mod tests {
-    use super::{in_parallel_fold, inside_parallel_fold};
-
-    #[test]
-    fn a_fold_is_marked_until_it_ends() {
-        assert!(!inside_parallel_fold());
-        in_parallel_fold(|| {
-            assert!(inside_parallel_fold());
-            in_parallel_fold(|| assert!(inside_parallel_fold()));
-            assert!(inside_parallel_fold());
-        });
-        assert!(!inside_parallel_fold());
-
-        let panicked = std::panic::catch_unwind(|| in_parallel_fold(|| assert!(false_value())));
-        assert!(panicked.is_err());
-        assert!(!inside_parallel_fold());
-    }
-
-    fn false_value() -> bool {
-        std::hint::black_box(false)
-    }
-}

@@ -370,18 +370,26 @@ fn damaged_parameter_file_stops_the_program() {
     }
 }
 
+/// The write end of a pipe that nothing reads any more, so every write to it fails.
+#[cfg(unix)]
+fn closed_pipe() -> std::process::Stdio {
+    let mut reader = Command::new("true")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pipe = reader.stdin.take().unwrap();
+    reader.wait().unwrap();
+    pipe.into()
+}
+
 #[cfg(unix)]
 #[test]
 fn closed_output_pipe_does_not_panic() {
-    use std::process::Stdio;
-    let mut child = Command::new(bin_path())
+    let output = Command::new(bin_path())
         .arg(data_file("housing_scale"))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stdout(closed_pipe())
+        .output()
         .unwrap();
-    drop(child.stdout.take());
-    let output = child.wait_with_output().unwrap();
     assert!(!output.status.success());
     assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
 }
@@ -468,4 +476,24 @@ fn more_nonzeros_give_the_counts_of_c() {
     let (stdout, stderr) = scale(&dir, &["-l", "0", "data"]);
     assert_eq!(stdout, "1 1:0.333333 \n2 2:0.25 \n3 1:1 2:1 \n");
     assert_eq!(stderr, "");
+}
+
+/// The restore file does not name feature 2, which gives a warning.
+#[cfg(unix)]
+#[test]
+fn closed_standard_error_keeps_the_scaled_data() {
+    let dir = unique_tmp_dir("svm-scale-closed");
+    fs::write(dir.join("params"), "x\n-1 1\n1 0 4\n").unwrap();
+    fs::write(dir.join("data"), "1 1:4 2:5\n2 1:0 2:7\n").unwrap();
+    let output = Command::new(bin_path())
+        .args(["-r", "params", "data"])
+        .current_dir(&dir)
+        .stderr(closed_pipe())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "1 1:1 \n2 1:-1 \n"
+    );
 }

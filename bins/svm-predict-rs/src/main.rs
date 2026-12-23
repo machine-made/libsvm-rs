@@ -40,6 +40,11 @@ fn say(text: fmt::Arguments<'_>) {
     let _ = io::stdout().write_fmt(text);
 }
 
+/// Prints to standard error, and ignores a failed write for the same reason.
+fn complain(text: fmt::Arguments<'_>) {
+    let _ = io::stderr().write_fmt(text);
+}
+
 fn exit_with_help() -> ! {
     say(format_args!(
         "\
@@ -63,7 +68,7 @@ fn parse_flag_arg<'a>(args: &'a [String], i: &mut usize) -> &'a str {
 
 fn write_or_exit(result: io::Result<()>, output_file: &str) {
     result.unwrap_or_else(|e| {
-        eprintln!("can't write output file {output_file}: {e}");
+        complain(format_args!("can't write output file {output_file}: {e}\n"));
         process::exit(1);
     });
 }
@@ -103,7 +108,7 @@ fn main() {
         let value = parse_flag_arg(&args, &mut i);
 
         if flag.len() < 2 {
-            eprintln!("Unknown option: {flag}");
+            complain(format_args!("Unknown option: {flag}\n"));
             exit_with_help();
         }
         match flag.as_bytes()[1] {
@@ -111,7 +116,7 @@ fn main() {
                 predict_prob = value.parse::<i32>().unwrap_or(0) != 0;
             }
             _ => {
-                eprintln!("Unknown option: {flag}");
+                complain(format_args!("Unknown option: {flag}\n"));
                 exit_with_help();
             }
         }
@@ -128,12 +133,12 @@ fn main() {
     // As in C, `-q` stops the messages of this tool and keeps those of the library.
     set_message_handler(Some(|message| match message {
         Message::Progress(text) => say(format_args!("{text}")),
-        Message::Warning(text) => eprint!("{text}"),
+        Message::Warning(text) => complain(format_args!("{text}")),
     }));
 
     // Load model
     let model = load_model(model_file).unwrap_or_else(|e| {
-        eprintln!("can't open model file {model_file}: {e}");
+        complain(format_args!("can't open model file {model_file}: {e}\n"));
         process::exit(1);
     });
 
@@ -141,7 +146,9 @@ fn main() {
     // terminal. When C writes both to one pipe, its buffer puts the notice last.
     if predict_prob {
         if !svm_check_probability_model(&model) {
-            eprintln!("Model does not support probability estimates");
+            complain(format_args!(
+                "Model does not support probability estimates\n"
+            ));
             process::exit(1);
         }
     } else if svm_check_probability_model(&model) && !quiet {
@@ -152,13 +159,13 @@ fn main() {
 
     // Load test data
     let problem = load_problem(test_file).unwrap_or_else(|e| {
-        eprintln!("can't open input file {test_file}: {e}");
+        complain(format_args!("can't open input file {test_file}: {e}\n"));
         process::exit(1);
     });
 
     // Open output file
     let out = File::create(output_file).unwrap_or_else(|e| {
-        eprintln!("can't open output file {output_file}: {e}");
+        complain(format_args!("can't open output file {output_file}: {e}\n"));
         process::exit(1);
     });
     let mut out = BufWriter::new(out);
@@ -197,7 +204,7 @@ fn main() {
     for instance in &problem.instances {
         let predict_label = if use_probability_output {
             let (label, probs) = predict_probability(&model, instance).unwrap_or_else(|| {
-                eprintln!("probability prediction failed");
+                complain(format_args!("probability prediction failed\n"));
                 process::exit(1);
             });
             write_or_exit(write!(out, "{}", format_g(label)), output_file);

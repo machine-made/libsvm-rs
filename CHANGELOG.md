@@ -7,7 +7,6 @@
 - Added full-precision model and prediction drivers for `scripts/parity_ulp.sh`; on Linux x86-64 against pinned C LIBSVM v337, all seven output classes matched across 392 models and 6,388,950 values at zero ULP, with zero C `-O0`/`-O2` spread; the report records per-class tolerances and capture precision.
 - Added `scripts/compare_tool_bytes.py`, which runs the C tools and the Rust tools on random data and compares every output file byte for byte
 - Added `set_message_handler`, which corresponds to `svm_set_print_string_function` of C LIBSVM and receives solver progress and warnings
-- Added parallel training to the `rayon` feature: several threads compute one large kernel column, and the model stays the same in every bit; small problems and the default build stay on one thread
 - Fixed predictions with three or more classes when two classes tie for the most votes; `predict` and `svm-predict-rs` returned the last tied class, and now return the first, as C LIBSVM does
 - Fixed the fold shuffle of a class with one member; it now draws one random value, as in C, which changes later stratified cross-validation folds for problems with such a class
 - Fixed the model loader and the model writer, which now reject a precomputed-kernel sample serial number above `i32::MAX`; before, the loader accepted it and the writer silently wrote `2147483647`; C LIBSVM casts the serial to an `int` wherever it uses it; the errors of the loader, the writer and `check_parameter` name the value and the limit; `save_model` checks every serial before it creates the file, so a failed save no longer truncates an existing model file
@@ -17,7 +16,7 @@
 - Fixed `check_parameter` and `SvmParameter::validate` accepting NaN; they now return an error that names the parameter or the row, also for an infinite feature, an infinite `gamma`, `coef0` or `p`, and a class label outside the `i32` range
 - Fixed one-class training panicking, and `check_parameter` returning an error, when a problem has fewer labels than rows; one-class training ignores the labels, so both now accept any number of them
 - Fixed `svm_one_class_probability` panicking when the number of labels differs from the number of rows; it never reads the labels
-- Fixed `svm-train-rs` and `svm-predict-rs` stopping without a model or predictions when standard output is closed; the messages are lost, and the result file is complete
+- Fixed the command-line tools stopping without a model, predictions or scaled data when they cannot write a message, for example to a closed pipe or a full disk; the message is lost, and the result is complete; `svm-train-rs -v` saves no file, so it ends with an error when it cannot print its result
 - Fixed `svm-scale-rs` losing rows that it had already scaled when a later row could not be read
 - Fixed numbers next to a power of ten in model files, scaling files and `format_g`, for example `9.9999999999999991e-05` and `1e+06`; the text is now the same as C `printf`
 - Fixed `svm-scale-rs` writing rows without a label, or with a value replaced by zero, when it could not read the input; it now names a line that it cannot parse and stops before it writes data, and it also stops for a damaged `-r` file
@@ -25,7 +24,7 @@
 - Fixed `svm-train-rs` and `svm-predict-rs` refusing files above 64 MiB; the tools now read files of any size, as C does, and the library loaders keep their default limits
 - Fixed `svm-predict-rs` writing its accuracy and error summary to standard error; it now writes to standard output, as C does, and `-q` still turns it off
 - Fixed the header of one-class probability output in `svm-predict-rs`, which is now `label normal outlier`, as in C
-- Fixed the solver progress of `svm-train-rs`, which now goes to standard output and has every line of `svm-train`, such as `nu = 0.431029`; `-q` now keeps warnings on standard error, as in C
+- Fixed the solver progress of `svm-train-rs`, which now goes to standard output and has every line of `svm-train`, such as `nu = 0.431029`; progress marks appear while training runs; `-q` now keeps warnings on standard error, as in C
 - Improved the public API examples, which now compile and cover parameter building, model access, kernels, solvers, probability, and memory-backed I/O
 - Improved training, prediction, probability, model I/O, cross-validation, utilities, and types: they lost their module-wide indexing and integer arithmetic exemptions, private code checks lengths before hot loops, and public signatures stay unchanged
 - Improved the kernel, the cache, and the Q matrix: they lost their module-wide exemptions for indexing and for integer arithmetic, checked access replaced raw indexing in private code, and each remaining raw access kept one single-site exception that named the guarantee

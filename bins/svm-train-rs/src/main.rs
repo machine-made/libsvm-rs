@@ -32,20 +32,27 @@ fn load_problem(path: &str) -> Result<SvmProblem, SvmError> {
 fn print_message(message: Message<'_>) {
     match message {
         Message::Progress(text) => say(format_args!("{text}")),
-        Message::Warning(text) => eprint!("{text}"),
+        Message::Warning(text) => complain(format_args!("{text}")),
     }
 }
 
 fn print_warning(message: Message<'_>) {
     if let Message::Warning(text) = message {
-        eprint!("{text}");
+        complain(format_args!("{text}"));
     }
 }
 
 /// Prints to standard output. C also ignores a failed write here. A closed pipe ends the
-/// C tool, but this tool continues, so that it still writes its result file.
+/// C tool, but this tool continues, so that it still writes its result file. Progress marks
+/// come without a line end, so each message is flushed, as in C.
 fn say(text: fmt::Arguments<'_>) {
-    let _ = io::stdout().write_fmt(text);
+    let mut out = io::stdout();
+    let _ = out.write_fmt(text).and_then(|()| out.flush());
+}
+
+/// Prints to standard error, and ignores a failed write for the same reason.
+fn complain(text: fmt::Arguments<'_>) {
+    let _ = io::stderr().write_fmt(text);
 }
 
 fn exit_with_help() -> ! {
@@ -125,16 +132,16 @@ fn main() {
         if flag.starts_with("-w") && flag.len() > 2 {
             // -wi weight: class label is in flag[2..]
             let label: i32 = flag[2..].parse().unwrap_or_else(|_| {
-                eprintln!("Unknown option: {flag}");
+                complain(format_args!("Unknown option: {flag}\n"));
                 exit_with_help();
             });
             let weight: f64 = value.parse().unwrap_or_else(|_| {
-                eprintln!("Unknown option: {flag}");
+                complain(format_args!("Unknown option: {flag}\n"));
                 exit_with_help();
             });
             param.weight.push((label, weight));
         } else if flag.len() < 2 {
-            eprintln!("Unknown option: {flag}");
+            complain(format_args!("Unknown option: {flag}\n"));
             exit_with_help();
         } else {
             match flag.as_bytes()[1] {
@@ -192,12 +199,12 @@ fn main() {
                     cross_validation = true;
                     nr_fold = value.parse().unwrap_or(0);
                     if nr_fold < 2 {
-                        eprintln!("n-fold cross validation: n must >= 2");
+                        complain(format_args!("n-fold cross validation: n must >= 2\n"));
                         exit_with_help();
                     }
                 }
                 _ => {
-                    eprintln!("Unknown option: {flag}");
+                    complain(format_args!("Unknown option: {flag}\n"));
                     exit_with_help();
                 }
             }
@@ -222,7 +229,7 @@ fn main() {
 
     // Load problem
     let problem = load_problem(input_file).unwrap_or_else(|e| {
-        eprintln!("can't open input file {input_file}: {e}");
+        complain(format_args!("can't open input file {input_file}: {e}\n"));
         process::exit(1);
     });
 
@@ -245,38 +252,49 @@ fn main() {
 
     // Validate
     if let Err(e) = check_parameter(&problem, &param) {
-        eprintln!("ERROR: {e}");
+        complain(format_args!("ERROR: {e}\n"));
         process::exit(1);
     }
 
     if cross_validation {
-        do_cross_validation(&problem, &param, nr_fold);
+        if let Err(err) = do_cross_validation(&problem, &param, nr_fold) {
+            complain(format_args!(
+                "can't write the cross-validation result: {err}\n"
+            ));
+            process::exit(1);
+        }
     } else {
         let model = svm_train(&problem, &param);
         save_model(Path::new(&model_file), &model).unwrap_or_else(|e| {
-            eprintln!("can't save model to file {model_file}: {e}");
+            complain(format_args!("can't save model to file {model_file}: {e}\n"));
             process::exit(1);
         });
     }
 }
 
-fn do_cross_validation(problem: &libsvm_rs::SvmProblem, param: &SvmParameter, nr_fold: usize) {
+/// Prints the result. This run writes no file, so a failed write is an error.
+fn do_cross_validation(
+    problem: &libsvm_rs::SvmProblem,
+    param: &SvmParameter,
+    nr_fold: usize,
+) -> io::Result<()> {
+    let mut out = io::stdout();
     let target = svm_cross_validation(problem, param, nr_fold);
     if matches!(param.svm_type, SvmType::EpsilonSvr | SvmType::NuSvr) {
         let (mse, r2) = regression_metrics(&target, &problem.labels);
-        say(format_args!(
-            "Cross Validation Mean squared error = {}\n",
+        writeln!(
+            out,
+            "Cross Validation Mean squared error = {}",
             format_g(mse)
-        ));
-        say(format_args!(
-            "Cross Validation Squared correlation coefficient = {}\n",
+        )?;
+        writeln!(
+            out,
+            "Cross Validation Squared correlation coefficient = {}",
             format_g(r2)
-        ));
+        )?;
     } else {
         let correct = accuracy_percentage(&target, &problem.labels);
-        say(format_args!(
-            "Cross Validation Accuracy = {}%\n",
-            format_g(correct)
-        ));
+        writeln!(out, "Cross Validation Accuracy = {}%", format_g(correct))?;
     }
+    out.flush()
 }

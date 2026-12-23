@@ -11,12 +11,24 @@
 
 use libsvm_rs::io::{format_17g, format_g};
 use libsvm_rs::util::MAX_FEATURE_INDEX;
+use std::fmt;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::process;
 
+/// Prints to standard output. C also ignores a failed write here.
+fn say(text: fmt::Arguments<'_>) {
+    let _ = io::stdout().write_fmt(text);
+}
+
+/// Prints to standard error. A failed write there must not stop the tool before it
+/// writes the scaled data, so the error is ignored, as in C.
+fn complain(text: fmt::Arguments<'_>) {
+    let _ = io::stderr().write_fmt(text);
+}
+
 fn exit_with_help() -> ! {
-    print!(
+    say(format_args!(
         "\
 Usage: svm-scale [options] data_filename
 options:
@@ -26,7 +38,7 @@ options:
 -s save_filename : save scaling parameters to save_filename
 -r restore_filename : restore scaling parameters from restore_filename
 "
-    );
+    ));
     process::exit(1);
 }
 
@@ -40,7 +52,7 @@ fn parse_flag_arg<'a>(args: &'a [String], i: &mut usize) -> &'a str {
 }
 
 fn stop(why: &str) -> ! {
-    eprintln!("{why}");
+    complain(format_args!("{why}\n"));
     process::exit(1);
 }
 
@@ -63,14 +75,14 @@ fn parse_feature_index(idx_str: &str) -> Result<i32, String> {
 
 fn open_file_or_exit(filename: &str) -> File {
     File::open(filename).unwrap_or_else(|e| {
-        eprintln!("can't open file {filename}: {e}");
+        complain(format_args!("can't open file {filename}: {e}\n"));
         process::exit(1);
     })
 }
 
 fn write_or_exit(result: io::Result<()>, filename: &str) {
     result.unwrap_or_else(|e| {
-        eprintln!("can't write file {filename}: {e}");
+        complain(format_args!("can't write file {filename}: {e}\n"));
         process::exit(1);
     });
 }
@@ -80,7 +92,7 @@ fn write_or_exit(result: io::Result<()>, filename: &str) {
 fn print_or_exit(result: io::Result<()>) {
     if let Err(e) = result {
         if e.kind() != io::ErrorKind::BrokenPipe {
-            eprintln!("can't write the scaled data: {e}");
+            complain(format_args!("can't write the scaled data: {e}\n"));
         }
         process::exit(1);
     }
@@ -131,15 +143,17 @@ fn parse_restore_row_or_exit<const N: usize>(line: Option<&str>, rfile: &str) ->
     numbers
         .and_then(|numbers| numbers.try_into().ok())
         .unwrap_or_else(|| {
-            eprintln!("ERROR: failed to read scaling parameters: {rfile}");
+            complain(format_args!(
+                "ERROR: failed to read scaling parameters: {rfile}\n"
+            ));
             process::exit(1);
         })
 }
 
 fn warn_missing_scale_feature(index: i32, data_filename: &str, rfile: &str) {
-    eprintln!(
-        "WARNING: feature index {index} appeared in file {data_filename} was not seen in the scaling factor file {rfile}. The feature is scaled to 0."
-    );
+    complain(format_args!(
+        "WARNING: feature index {index} appeared in file {data_filename} was not seen in the scaling factor file {rfile}. The feature is scaled to 0.\n"
+    ));
 }
 
 #[expect(
@@ -201,7 +215,7 @@ fn main() {
         let value = parse_flag_arg(&args, &mut i);
 
         if flag.len() < 2 {
-            eprintln!("unknown option");
+            complain(format_args!("unknown option\n"));
             exit_with_help();
         }
         match flag.as_bytes()[1] {
@@ -225,19 +239,19 @@ fn main() {
                 restore_filename = Some(value.to_string());
             }
             _ => {
-                eprintln!("unknown option");
+                complain(format_args!("unknown option\n"));
                 exit_with_help();
             }
         }
     }
 
     if upper <= lower || (y_scaling && y_upper <= y_lower) {
-        eprintln!("inconsistent lower/upper specification");
+        complain(format_args!("inconsistent lower/upper specification\n"));
         process::exit(1);
     }
 
     if restore_filename.is_some() && save_filename.is_some() {
-        eprintln!("cannot use -r and -s simultaneously");
+        complain(format_args!("cannot use -r and -s simultaneously\n"));
         process::exit(1);
     }
 
@@ -253,7 +267,7 @@ fn main() {
     // If restoring, scan restore file for max_index first
     if let Some(ref rfile) = restore_filename {
         let f = File::open(rfile).unwrap_or_else(|_| {
-            eprintln!("can't open file {rfile}");
+            complain(format_args!("can't open file {rfile}\n"));
             process::exit(1);
         });
         let reader = BufReader::new(f);
@@ -336,7 +350,7 @@ fn main() {
     // ── Pass 2.5: save/restore ───────────────────────────────────────
     if let Some(ref rfile) = restore_filename {
         let content = std::fs::read_to_string(rfile).unwrap_or_else(|_| {
-            eprintln!("can't open file {rfile}");
+            complain(format_args!("can't open file {rfile}\n"));
             process::exit(1);
         });
         let mut lines = content.lines();
@@ -349,7 +363,9 @@ fn main() {
             header = lines.next();
         }
         if !header.is_some_and(|line| line.starts_with('x')) {
-            eprintln!("ERROR: failed to read scaling parameters: {rfile}");
+            complain(format_args!(
+                "ERROR: failed to read scaling parameters: {rfile}\n"
+            ));
             process::exit(1);
         }
         [lower, upper] = parse_restore_row_or_exit(lines.next(), rfile);
@@ -394,7 +410,7 @@ fn main() {
 
     if let Some(ref sfile) = save_filename {
         let mut out = File::create(sfile).unwrap_or_else(|_| {
-            eprintln!("can't open file {sfile}");
+            complain(format_args!("can't open file {sfile}\n"));
             process::exit(1);
         });
         if y_scaling {
@@ -490,11 +506,11 @@ fn main() {
     print_or_exit(out.flush());
 
     if new_num_nonzeros > num_nonzeros {
-        eprintln!(
+        complain(format_args!(
             "WARNING: original #nonzeros {num_nonzeros}\n\
              \x20      > new      #nonzeros {new_num_nonzeros}\n\
-             If feature values are non-negative and sparse, use -l 0 rather than the default -l -1"
-        );
+             If feature values are non-negative and sparse, use -l 0 rather than the default -l -1\n"
+        ));
     }
 }
 
