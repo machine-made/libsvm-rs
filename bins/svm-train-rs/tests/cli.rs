@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Check svm-train command-line flags.
 
 #![expect(clippy::unwrap_used, reason = "Tests unwrap a known-valid result")]

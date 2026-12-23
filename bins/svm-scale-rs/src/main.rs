@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! LIBSVM `svm-scale` command-line tool.
 #![expect(
     clippy::indexing_slicing,
@@ -6,6 +7,10 @@
 #![expect(
     clippy::arithmetic_side_effects,
     reason = "A command-line tool reports bad input through its exit status"
+)]
+#![expect(
+    clippy::exit,
+    reason = "A command-line tool ends with the exit status of the C tool"
 )]
 #![forbid(unsafe_code)]
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Simple grid search over C and gamma using 5-fold cross-validation.
 //!
 //! Run:
@@ -5,6 +6,7 @@
 //! ```sh
 //! cargo run -p libsvm-rs --example cross_validation_grid_search
 //! ```
+#![expect(clippy::print_stdout, reason = "An example prints its result")]
 #![expect(clippy::expect_used, reason = "An example stops when a load fails")]
 #![expect(
     clippy::cast_precision_loss,

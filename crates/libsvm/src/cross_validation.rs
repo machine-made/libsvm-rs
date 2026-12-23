@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Cross-validation for SVM models.
 //!
 //! Provides stratified cross-validation for classification and simple

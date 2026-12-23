@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Lightweight scoring helpers for CLI outputs and test checks.
 
 /// Compute mean squared error and squared correlation coefficient.

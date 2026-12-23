@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/machine-made/libsvm-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/machine-made/libsvm-rs/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/libsvm-rs.svg)](https://crates.io/crates/libsvm-rs)
-[![MSRV](https://img.shields.io/badge/MSRV-1.85-blue.svg)](Cargo.toml)
+[![MSRV](https://img.shields.io/badge/MSRV-1.88-blue.svg)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
 [![Documentation](https://docs.rs/libsvm-rs/badge.svg)](https://docs.rs/libsvm-rs)
 
@@ -184,7 +184,7 @@ enable an optional feature:
 libsvm-rs = "0.10.0"
 ```
 
-MSRV is Rust `1.85` for all builds.
+MSRV is Rust `1.88` for all builds.
 
 ### CLI tools
 
@@ -513,9 +513,13 @@ Coverage metrics: 93.24% line coverage, 94.35% function coverage (library crate)
 
 1. Fork the repository
 2. Create a feature branch
-3. Run the test suite: `cargo test --workspace`
+3. Run `mise run check` ([mise](https://mise.jdx.dev) installs the tools it needs)
 4. Run the full differential suite (`DIFF_SCOPE=full python3 scripts/run_differential_suite.py`) on the unchanged and on the changed code on the same machine, and confirm the results match
 5. Submit a pull request
+
+## Other Rust ports
+
+[`minuit2-rs`](https://github.com/machine-made/minuit2-rs) (function minimization), [`liblinear-rs`](https://github.com/machine-made/liblinear-rs) (large linear classifiers), [`osqp-rs`](https://github.com/machine-made/osqp-rs) (convex quadratic programs).
 
 ## License
 

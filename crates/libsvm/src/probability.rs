@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Probability estimation functions for SVM models.
 //!
 //! Provides Platt scaling (`sigmoid_train`/`sigmoid_predict`), multiclass

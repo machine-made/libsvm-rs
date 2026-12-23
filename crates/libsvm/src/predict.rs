@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Prediction functions matching the original LIBSVM.
 //!
 //! Provides `predict`, `predict_values`, and `predict_probability` for
@@ -546,33 +547,33 @@ mod tests {
             ])
             .output();
 
-        if let Ok(output) = status {
-            if output.status.success() {
-                let c_preds: Vec<f64> = std::fs::read_to_string(&output_path)
-                    .unwrap()
-                    .lines()
-                    .filter(|l| !l.is_empty())
-                    .map(|l| l.trim().parse().unwrap())
-                    .collect();
+        if let Ok(output) = status
+            && output.status.success()
+        {
+            let c_preds: Vec<f64> = std::fs::read_to_string(&output_path)
+                .unwrap()
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(|l| l.trim().parse().unwrap())
+                .collect();
 
-                assert_eq!(c_preds.len(), problem.labels.len());
+            assert_eq!(c_preds.len(), problem.labels.len());
 
-                let mut mismatches = 0;
-                for (i, instance) in problem.instances.iter().enumerate() {
-                    let rust_pred = predict(&model, instance);
-                    if rust_pred != *c_preds.get(i).unwrap() {
-                        mismatches = i32::checked_add(mismatches, 1).unwrap();
-                    }
+            let mut mismatches = 0;
+            for (i, instance) in problem.instances.iter().enumerate() {
+                let rust_pred = predict(&model, instance);
+                if rust_pred != *c_preds.get(i).unwrap() {
+                    mismatches = i32::checked_add(mismatches, 1).unwrap();
                 }
-
-                assert_eq!(
-                    mismatches, 0,
-                    "{mismatches} predictions differ between Rust and C"
-                );
-
-                // Clean up
-                let _ = std::fs::remove_file(&output_path);
             }
+
+            assert_eq!(
+                mismatches, 0,
+                "{mismatches} predictions differ between Rust and C"
+            );
+
+            // Clean up
+            let _ = std::fs::remove_file(&output_path);
         }
     }
 }

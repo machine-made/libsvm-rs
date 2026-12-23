@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! LRU kernel cache matching the original LIBSVM.
 //!
 //! The cache stores rows of the kernel matrix Q as `Qfloat` (`f32`) slices.
@@ -54,6 +55,16 @@ pub struct Cache {
     /// LRU doubly-linked list nodes. Index `l` is the sentinel head.
     /// Nodes with `prev == NONE` are not in the LRU list.
     nodes: Vec<LruNode>,
+}
+
+impl std::fmt::Debug for Cache {
+    /// Show the sizes only, because the rows can take as much memory as the budget allows.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cache")
+            .field("l", &self.l)
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Cache {
@@ -319,6 +330,16 @@ mod tests {
 
     fn value(row: &[Qfloat], index: usize) -> Option<Qfloat> {
         row.get(index).copied()
+    }
+
+    #[test]
+    fn debug_output_leaves_out_the_rows() {
+        let mut cache = Cache::new(3, 100);
+        let (data, _) = cache.get_data(0, 3);
+        set(data, 0, 1.0);
+        let text = format!("{cache:?}");
+        assert!(text.starts_with("Cache { l: 3, size: "), "{text}");
+        assert!(text.ends_with(", .. }") && !text.contains("data"), "{text}");
     }
 
     #[test]

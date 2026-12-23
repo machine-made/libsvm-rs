@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Compare model and prediction bits across threads, and cross-validation and
 //! probability-calibration bits across pool sizes.
 
@@ -155,7 +156,10 @@ fn bits_equal_for_1_and_4_threads() -> Result<(), TestError> {
             .ok_or("invalid thread count encoding")?
             .parse()?;
         for bits in cross_validation_bits(threads)? {
-            println!("determinism-bits:{bits:016x}");
+            #[expect(clippy::print_stdout, reason = "The parent process reads these lines")]
+            {
+                println!("determinism-bits:{bits:016x}");
+            }
         }
         return Ok(());
     }

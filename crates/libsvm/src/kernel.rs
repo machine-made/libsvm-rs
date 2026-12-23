@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Kernel functions matching the original LIBSVM.
 //!
 //! Provides both:
@@ -214,6 +215,7 @@ pub fn k_function(x: &[SvmNode], y: &[SvmNode], param: &SvmParameter) -> f64 {
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
 #[expect(clippy::struct_field_names, reason = "Keep the C kernel field names")]
+#[derive(Debug)]
 pub struct Kernel<'a> {
     x: Vec<&'a [SvmNode]>,
     x_square: Option<Vec<f64>>,

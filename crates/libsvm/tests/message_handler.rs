@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! The message handler receives the progress text of C LIBSVM, and the library prints nothing.
 
 #![expect(clippy::unwrap_used, reason = "Tests unwrap a known-valid result")]

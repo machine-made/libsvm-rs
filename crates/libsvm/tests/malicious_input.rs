@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Regression tests for adversarial / malformed input files.
 //!
 //! Each fixture under `tests/malicious/` exercises one specific attack

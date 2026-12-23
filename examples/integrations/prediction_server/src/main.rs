@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 #![forbid(unsafe_code)]
 
 use axum::extract::State;
@@ -7,7 +8,7 @@ use axum::{Json, Router};
 use libsvm_rs::io::{load_model, load_problem, save_model};
 use libsvm_rs::predict::predict_probability;
 use libsvm_rs::train::svm_train;
-use libsvm_rs::{set_quiet, KernelType, SvmNode, SvmParameter, SvmType};
+use libsvm_rs::{KernelType, SvmNode, SvmParameter, SvmType, set_quiet};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

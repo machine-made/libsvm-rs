@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Load LIBSVM files with explicit resource caps.
 //!
 //! Run:
@@ -5,6 +6,7 @@
 //! ```sh
 //! cargo run -p libsvm-rs --example defensive_load
 //! ```
+#![expect(clippy::print_stdout, reason = "An example prints its result")]
 
 use libsvm_rs::io::{
     LoadOptions, load_model_from_reader_with_options, load_problem_from_reader_with_options,

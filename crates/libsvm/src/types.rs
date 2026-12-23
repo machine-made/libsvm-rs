@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Core LIBSVM-compatible data structures.
 //!
 //! These types intentionally mirror LIBSVM concepts: sparse nodes, problem
@@ -254,12 +255,12 @@ impl SvmParameter {
                 )));
             }
         }
-        if self.svm_type == SvmType::CSvc {
-            if let Some((label, _)) = self.weight.iter().find(|(_, weight)| weight.is_nan()) {
-                return Err(SvmError::InvalidParameter(format!(
-                    "weight of class {label} is not a number"
-                )));
-            }
+        if self.svm_type == SvmType::CSvc
+            && let Some((label, _)) = self.weight.iter().find(|(_, weight)| weight.is_nan())
+        {
+            return Err(SvmError::InvalidParameter(format!(
+                "weight of class {label} is not a number"
+            )));
         }
 
         // gamma must be non-negative for kernels that use it

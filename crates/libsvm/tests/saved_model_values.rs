@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! A saved model keeps support-vector values that end in zeros.
 
 use libsvm_rs::io::{load_model_from_reader, save_model_to_writer};

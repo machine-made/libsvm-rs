@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Q matrix implementations for the SMO solver.
 //!
 //! The Q matrix encodes the quadratic form in the SVM dual problem:
@@ -177,6 +178,7 @@ pub trait QMatrix {
 /// assert_eq!(q.get_q(0, 2), &[4.0_f32, -6.0_f32]);
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
+#[derive(Debug)]
 pub struct SvcQ<'a> {
     kernel: Kernel<'a>,
     cache: Cache,
@@ -282,6 +284,7 @@ impl QMatrix for SvcQ<'_> {
 /// assert_eq!(q.get_q(0, 2), &[4.0_f32, 6.0_f32]);
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
+#[derive(Debug)]
 pub struct OneClassQ<'a> {
     kernel: Kernel<'a>,
     cache: Cache,
@@ -378,6 +381,7 @@ impl QMatrix for OneClassQ<'_> {
 /// assert_eq!(q.get_qd().len(), 4); // Two dual variables per input row.
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
+#[derive(Debug)]
 pub struct SvrQ<'a> {
     kernel: Kernel<'a>,
     cache: Cache,
