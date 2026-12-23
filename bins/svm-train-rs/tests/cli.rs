@@ -370,7 +370,6 @@ fn progress_goes_to_stdout_and_quiet_keeps_warnings() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// The weight of a missing class gives a warning, so the tool writes to both outputs.
 /// The write end of a pipe that nothing reads any more, so every write to it fails.
 #[cfg(unix)]
 fn closed_pipe() -> std::process::Stdio {
@@ -383,6 +382,7 @@ fn closed_pipe() -> std::process::Stdio {
     pipe.into()
 }
 
+/// The weight of a missing class gives a warning, so the tool writes to both outputs.
 #[cfg(unix)]
 #[test]
 fn closed_outputs_keep_the_model() {

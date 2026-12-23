@@ -451,13 +451,16 @@ python3 examples/common/make_comparison_figure.py --root . --out examples/compar
 
 On Linux x86-64, with the C reference built without fused multiply-add, the
 parity suite finds no difference in any bit: 392 models and 6,388,950 values,
-from model files to decision values and probabilities. Other compilers and
+from the numbers of each trained model to decision values and probabilities.
+One-class probability estimates are not in the suite. Other compilers and
 processors round differently, so the promise there is numerical equivalence
 within the [tolerance policy](reference/tolerance_policy.md).
 
 `scripts/parity_ulp.sh` repeats the measurement, and
 `scripts/compare_tool_bytes.py` compares the text of the command-line tools
-byte for byte on random data.
+byte for byte on random data. It sets aside the few places where the Rust tools
+differ from C on purpose, which the script lists, and the wording of fatal
+errors.
 
 ---
 
