@@ -338,8 +338,7 @@ mod tests {
         let (data, _) = cache.get_data(0, 3);
         set(data, 0, 1.0);
         let text = format!("{cache:?}");
-        assert!(text.starts_with("Cache { l: 3, size: "), "{text}");
-        assert!(text.ends_with(", .. }") && !text.contains("data"), "{text}");
+        assert_eq!(text, format!("Cache {{ l: 3, size: {}, .. }}", cache.size));
     }
 
     #[test]

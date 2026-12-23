@@ -29,8 +29,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       # Installs the tools that mise.toml names.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
-      # The checked-in report must not stand in for the report of this run.
-      - run: rm -f reference/differential_report.md
+      # The checked-in reports must not stand in for the reports of this run.
+      - run: rm -f reference/differential_report.md reference/diff_report.txt
       - run: mise run check
       - name: Save first 40 differences
         if: failure()
@@ -269,7 +269,6 @@ jobs:
   wasm-integration:
     name: WASM Integration Benchmark
     runs-on: ubuntu-latest
-    needs: check
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
