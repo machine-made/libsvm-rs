@@ -108,10 +108,11 @@ Problem files, model files, and scale-parameter files keep the LIBSVM text forma
 
 On Linux x86-64, with a C reference built without fused multiply-add, every value that the parity suite measures has the same bits. On other platforms, the claim is numerical equivalence within the documented tolerances.
 
-Two results differ from C on purpose:
+Three results differ from C on purpose:
 
 - The squared correlation is `0` where C divides by zero, for example when all labels are equal.
 - With one-class probability estimates, a normal row whose decision value equals the last density mark gets `0.999`, as its neighbours do. C returns `0`.
+- A model file with NaN or infinity does not load. C loads it and predicts with it, but a NaN decision value always votes for the same class, whatever the row is. Nu-SVC training can write such a file, in C and here with the same bytes, when it finds a margin of zero, for example when both classes hold the same rows. Use C-SVC for that data.
 
 If your process needs identical bytes, run `scripts/parity_ulp.sh` on your platform first, and compare the files that the process reads.
 

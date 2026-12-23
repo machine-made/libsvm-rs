@@ -2760,6 +2760,32 @@ SV\n\
         );
     }
 
+    /// Nu-SVC training on classes with the same rows finds a margin of zero.
+    /// The model is saved as in C, and the loader refuses it on purpose.
+    #[test]
+    fn nu_svc_model_with_zero_margin_saves_but_does_not_load() {
+        let row = vec![SvmNode {
+            index: 1,
+            value: 1.0,
+        }];
+        let problem = SvmProblem {
+            labels: vec![1.0, -1.0],
+            instances: vec![row.clone(), row],
+        };
+        let param = SvmParameter {
+            svm_type: SvmType::NuSvc,
+            kernel_type: KernelType::Linear,
+            ..SvmParameter::default()
+        };
+        let model = crate::train::svm_train(&problem, &param);
+        assert!(model.rho.iter().all(|rho| rho.is_nan()), "{:?}", model.rho);
+
+        let mut saved = Vec::new();
+        save_model_to_writer(&mut saved, &model).unwrap();
+        let message = load_model_from_reader(&saved[..]).unwrap_err().to_string();
+        assert!(message.contains("rho must be finite"), "{message}");
+    }
+
     /// A model with `1:nan` in an SV feature must fail with a `ParseError`.
     #[test]
     fn model_sv_feature_nan_returns_error() {

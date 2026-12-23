@@ -419,6 +419,11 @@ fn count_nonzero(nonzero: &[bool], start: usize, len: usize) -> Option<usize> {
 /// Matches LIBSVM's `svm_train` function. Produces an `SvmModel` that
 /// can be used for prediction or saved to a file.
 ///
+/// Nu-SVC divides by the margin it finds. A margin of zero, for example when both
+/// classes hold the same rows, gives a model with NaN or infinity, as in C. Its
+/// predictions have no meaning, and [`load_model`](crate::io::load_model) rejects
+/// its file. Check that every value of `rho` is finite.
+///
 /// ```
 /// use libsvm_rs::train::svm_train;
 /// use libsvm_rs::{KernelType, SvmNode, SvmParameterBuilder, SvmProblem, SvmType};
