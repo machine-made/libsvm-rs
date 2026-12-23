@@ -43,9 +43,11 @@ fn print_warning(message: Message<'_>) {
 }
 
 /// Prints to standard output. C also ignores a failed write here. A closed pipe ends the
-/// C tool, but this tool continues, so that it still writes its result file.
+/// C tool, but this tool continues, so that it still writes its result file. Progress marks
+/// come without a line end, so each message is flushed, as in C.
 fn say(text: fmt::Arguments<'_>) {
-    let _ = io::stdout().write_fmt(text);
+    let mut out = io::stdout();
+    let _ = out.write_fmt(text).and_then(|()| out.flush());
 }
 
 /// Prints to standard error, and ignores a failed write for the same reason.
@@ -255,7 +257,12 @@ fn main() {
     }
 
     if cross_validation {
-        do_cross_validation(&problem, &param, nr_fold);
+        if let Err(err) = do_cross_validation(&problem, &param, nr_fold) {
+            complain(format_args!(
+                "can't write the cross-validation result: {err}\n"
+            ));
+            process::exit(1);
+        }
     } else {
         let model = svm_train(&problem, &param);
         save_model(Path::new(&model_file), &model).unwrap_or_else(|e| {
@@ -265,23 +272,29 @@ fn main() {
     }
 }
 
-fn do_cross_validation(problem: &libsvm_rs::SvmProblem, param: &SvmParameter, nr_fold: usize) {
+/// Prints the result. This run writes no file, so a failed write is an error.
+fn do_cross_validation(
+    problem: &libsvm_rs::SvmProblem,
+    param: &SvmParameter,
+    nr_fold: usize,
+) -> io::Result<()> {
+    let mut out = io::stdout();
     let target = svm_cross_validation(problem, param, nr_fold);
     if matches!(param.svm_type, SvmType::EpsilonSvr | SvmType::NuSvr) {
         let (mse, r2) = regression_metrics(&target, &problem.labels);
-        say(format_args!(
-            "Cross Validation Mean squared error = {}\n",
+        writeln!(
+            out,
+            "Cross Validation Mean squared error = {}",
             format_g(mse)
-        ));
-        say(format_args!(
-            "Cross Validation Squared correlation coefficient = {}\n",
+        )?;
+        writeln!(
+            out,
+            "Cross Validation Squared correlation coefficient = {}",
             format_g(r2)
-        ));
+        )?;
     } else {
         let correct = accuracy_percentage(&target, &problem.labels);
-        say(format_args!(
-            "Cross Validation Accuracy = {}%\n",
-            format_g(correct)
-        ));
+        writeln!(out, "Cross Validation Accuracy = {}%", format_g(correct))?;
     }
+    out.flush()
 }

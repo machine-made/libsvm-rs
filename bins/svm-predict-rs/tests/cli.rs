@@ -292,21 +292,29 @@ fn full_disk_is_reported() {
     );
 }
 
+/// The write end of a pipe that nothing reads any more, so every write to it fails.
+#[cfg(unix)]
+fn closed_pipe() -> std::process::Stdio {
+    let mut reader = Command::new("true")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pipe = reader.stdin.take().unwrap();
+    reader.wait().unwrap();
+    pipe.into()
+}
+
 #[cfg(unix)]
 #[test]
 fn closed_standard_output_keeps_the_predictions() {
-    use std::process::Stdio;
     let output_path = unique_tmp_dir("svm-predict-closed").join("predictions.txt");
-    let mut child = Command::new(bin_path())
+    let output = Command::new(bin_path())
         .arg(data_file("heart_scale"))
         .arg(data_file("heart_scale.model"))
         .arg(&output_path)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stdout(closed_pipe())
+        .output()
         .unwrap();
-    drop(child.stdout.take());
-    let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
     assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
     assert_eq!(
@@ -318,12 +326,10 @@ fn closed_standard_output_keeps_the_predictions() {
 #[cfg(unix)]
 #[test]
 fn closed_standard_error_keeps_the_exit_status() {
-    use std::process::Stdio;
-    let mut child = Command::new(bin_path())
+    let status = Command::new(bin_path())
         .args(["no-data", "no-model", "no-output"])
-        .stderr(Stdio::piped())
-        .spawn()
+        .stderr(closed_pipe())
+        .status()
         .unwrap();
-    drop(child.stderr.take());
-    assert_eq!(child.wait().unwrap().code(), Some(1));
+    assert_eq!(status.code(), Some(1));
 }

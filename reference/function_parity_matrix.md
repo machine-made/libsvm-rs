@@ -156,9 +156,9 @@ Legend:
 
 ## 8) Parity Summary
 
-- `Equivalent`: 80
-- `Equivalent (API shape)`: 21
-- `Intentional divergence`: 10
+- `Equivalent`: 82
+- `Equivalent (API shape)`: 20
+- `Intentional divergence`: 9
 - `Missing`: 0
 
 Notes:
