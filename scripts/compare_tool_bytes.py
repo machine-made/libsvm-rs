@@ -5,7 +5,7 @@
 The parity suite reads models in memory, so it cannot see an error of the text
 writers. This script runs svm-scale, svm-train and svm-predict on random data,
 with values of many magnitudes and values that end in zeros, and compares
-standard output, exit status, model files, scaling files and prediction files.
+both outputs, exit status, model files, scaling files and prediction files.
 
     make -C vendor/libsvm
     cargo build --release --locked --workspace
@@ -65,13 +65,33 @@ def write_data(rng: random.Random, path: Path, svm_type: int, kernel: int) -> No
     path.write_text("\n".join(lines) + "\n")
 
 
-def run(args: list[str], cwd: Path) -> tuple[int, bytes] | None:
-    """Return the exit status and standard output, or None when the tool ran past the time limit."""
+def run(args: list[str], cwd: Path) -> tuple[int, bytes, bytes] | None:
+    """Return the exit status and both outputs, or None when the tool ran past the time limit.
+
+    The wording of a fatal error may differ, so its standard error counts as empty.
+    """
     try:
         done = subprocess.run(args, cwd=cwd, capture_output=True, timeout=5, check=False)
     except subprocess.TimeoutExpired:
         return None
-    return done.returncode, done.stdout
+    return done.returncode, done.stdout, b"" if done.returncode else done.stderr
+
+
+def without_known_differences(c_text: bytes) -> bytes:
+    """Rewrite the places where the Rust tools give a defined value on purpose.
+
+    C divides by zero for the squared correlation of constant values. C also returns probability
+    0 for a normal row whose decision value equals the last density mark; its neighbours get 0.999.
+    """
+    c_text = re.sub(rb"(?m)(correlation coefficient = )-?(?:nan|inf)\b", rb"\g<1>0", c_text)
+    if c_text.startswith(b"label normal outlier\n"):
+        c_text = re.sub(rb"(?m)^1 0 1$", b"1 0.999 0.001", c_text)
+    return c_text
+
+
+def without_nan_sign(text: bytes) -> bytes:
+    """Drop the sign of NaN: IEEE 754 leaves it open, so it depends on the compiler."""
+    return text.replace(b"-nan", b"nan")
 
 
 def run_case(seed: int) -> tuple[list[str], bool]:
@@ -81,9 +101,16 @@ def run_case(seed: int) -> tuple[list[str], bool]:
     kernel = rng.randrange(4)
     probability = str(int(rng.random() < 0.3))
     gamma = repr(10.0 ** rng.uniform(-9, 1))
-    train = ["-q", "-s", str(svm_type), "-t", str(kernel), "-g", gamma]
+    train = ["-s", str(svm_type), "-t", str(kernel), "-g", gamma]
     train += ["-c", repr(10.0 ** rng.uniform(-2, 1)), "-n", repr(rng.uniform(0.05, 0.4))]
     train += ["-r", repr(rng.uniform(-1, 1)), "-b", probability, "-d", str(rng.randint(1, 4))]
+    if rng.random() < 0.3:
+        train += ["-q"]
+    if rng.random() < 0.2:
+        train += ["-h", "0"]
+    if rng.random() < 0.2:
+        # Class 777 is never in the data, so both tools warn.
+        train += ["-w777", "2"]
     scale = ["-l", repr(rng.uniform(-3, 0)), "-u", repr(rng.uniform(0.5, 1000))]
     if rng.random() < 0.3:
         scale += ["-y", "0", repr(rng.uniform(1, 9))]
@@ -123,6 +150,10 @@ def run_case(seed: int) -> tuple[list[str], bool]:
             if WRITER.get(key, key) in late:
                 continue
             c, rust = outputs["c"].get(key), outputs["rust"].get(key)
+            if isinstance(c, bytes):
+                c, rust = without_nan_sign(without_known_differences(c)), without_nan_sign(rust or b"")
+            elif c is not None:
+                c = (c[0], without_nan_sign(without_known_differences(c[1])), c[2])
             if c != rust:
                 problems.append(f"seed {seed} {key}: train {' '.join(train)}\n  C    {c!r:.300}\n  Rust {rust!r:.300}")
     return problems, not late

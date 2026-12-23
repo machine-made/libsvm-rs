@@ -13,11 +13,12 @@ use libsvm_rs::cross_validation::svm_cross_validation;
 use libsvm_rs::io::{format_g, load_problem_from_reader_with_options, save_model};
 use libsvm_rs::train::svm_train;
 use libsvm_rs::{
-    KernelType, LoadOptions, SvmError, SvmParameter, SvmProblem, SvmType, accuracy_percentage,
-    check_parameter, regression_metrics,
+    KernelType, LoadOptions, Message, SvmError, SvmParameter, SvmProblem, SvmType,
+    accuracy_percentage, check_parameter, regression_metrics,
 };
+use std::fmt;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{self, BufReader, Write};
 use std::path::Path;
 use std::process;
 
@@ -27,8 +28,33 @@ fn load_problem(path: &str) -> Result<SvmProblem, SvmError> {
     load_problem_from_reader_with_options(reader, &LoadOptions::trusted_input())
 }
 
+/// Prints solver progress to standard output and warnings to standard error, as C does.
+fn print_message(message: Message<'_>) {
+    match message {
+        Message::Progress(text) => say(format_args!("{text}")),
+        Message::Warning(text) => complain(format_args!("{text}")),
+    }
+}
+
+fn print_warning(message: Message<'_>) {
+    if let Message::Warning(text) = message {
+        complain(format_args!("{text}"));
+    }
+}
+
+/// Prints to standard output. C also ignores a failed write here. A closed pipe ends the
+/// C tool, but this tool continues, so that it still writes its result file.
+fn say(text: fmt::Arguments<'_>) {
+    let _ = io::stdout().write_fmt(text);
+}
+
+/// Prints to standard error, and ignores a failed write for the same reason.
+fn complain(text: fmt::Arguments<'_>) {
+    let _ = io::stderr().write_fmt(text);
+}
+
 fn exit_with_help() -> ! {
-    print!(
+    say(format_args!(
         "\
 Usage: svm-train [options] training_set_file [model_file]
 options:
@@ -58,7 +84,7 @@ options:
 -v n: n-fold cross validation mode
 -q : quiet mode (no outputs)
 "
-    );
+    ));
     process::exit(1);
 }
 
@@ -104,16 +130,16 @@ fn main() {
         if flag.starts_with("-w") && flag.len() > 2 {
             // -wi weight: class label is in flag[2..]
             let label: i32 = flag[2..].parse().unwrap_or_else(|_| {
-                eprintln!("Unknown option: {flag}");
+                complain(format_args!("Unknown option: {flag}\n"));
                 exit_with_help();
             });
             let weight: f64 = value.parse().unwrap_or_else(|_| {
-                eprintln!("Unknown option: {flag}");
+                complain(format_args!("Unknown option: {flag}\n"));
                 exit_with_help();
             });
             param.weight.push((label, weight));
         } else if flag.len() < 2 {
-            eprintln!("Unknown option: {flag}");
+            complain(format_args!("Unknown option: {flag}\n"));
             exit_with_help();
         } else {
             match flag.as_bytes()[1] {
@@ -171,12 +197,12 @@ fn main() {
                     cross_validation = true;
                     nr_fold = value.parse().unwrap_or(0);
                     if nr_fold < 2 {
-                        eprintln!("n-fold cross validation: n must >= 2");
+                        complain(format_args!("n-fold cross validation: n must >= 2\n"));
                         exit_with_help();
                     }
                 }
                 _ => {
-                    eprintln!("Unknown option: {flag}");
+                    complain(format_args!("Unknown option: {flag}\n"));
                     exit_with_help();
                 }
             }
@@ -201,7 +227,7 @@ fn main() {
 
     // Load problem
     let problem = load_problem(input_file).unwrap_or_else(|e| {
-        eprintln!("can't open input file {input_file}: {e}");
+        complain(format_args!("can't open input file {input_file}: {e}\n"));
         process::exit(1);
     });
 
@@ -219,14 +245,12 @@ fn main() {
         }
     }
 
-    // Quiet mode
-    if quiet {
-        libsvm_rs::set_quiet(true);
-    }
+    // As in C, `-q` stops the progress text and keeps the warnings.
+    libsvm_rs::set_message_handler(Some(if quiet { print_warning } else { print_message }));
 
     // Validate
     if let Err(e) = check_parameter(&problem, &param) {
-        eprintln!("ERROR: {e}");
+        complain(format_args!("ERROR: {e}\n"));
         process::exit(1);
     }
 
@@ -235,7 +259,7 @@ fn main() {
     } else {
         let model = svm_train(&problem, &param);
         save_model(Path::new(&model_file), &model).unwrap_or_else(|e| {
-            eprintln!("can't save model to file {model_file}: {e}");
+            complain(format_args!("can't save model to file {model_file}: {e}\n"));
             process::exit(1);
         });
     }
@@ -245,13 +269,19 @@ fn do_cross_validation(problem: &libsvm_rs::SvmProblem, param: &SvmParameter, nr
     let target = svm_cross_validation(problem, param, nr_fold);
     if matches!(param.svm_type, SvmType::EpsilonSvr | SvmType::NuSvr) {
         let (mse, r2) = regression_metrics(&target, &problem.labels);
-        println!("Cross Validation Mean squared error = {}", format_g(mse));
-        println!(
-            "Cross Validation Squared correlation coefficient = {}",
+        say(format_args!(
+            "Cross Validation Mean squared error = {}\n",
+            format_g(mse)
+        ));
+        say(format_args!(
+            "Cross Validation Squared correlation coefficient = {}\n",
             format_g(r2)
-        );
+        ));
     } else {
         let correct = accuracy_percentage(&target, &problem.labels);
-        println!("Cross Validation Accuracy = {}%", format_g(correct));
+        say(format_args!(
+            "Cross Validation Accuracy = {}%\n",
+            format_g(correct)
+        ));
     }
 }

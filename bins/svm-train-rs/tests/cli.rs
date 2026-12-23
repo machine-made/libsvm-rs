@@ -342,3 +342,50 @@ fn values_that_are_not_numbers_are_rejected() {
         assert!(!model.exists());
     }
 }
+
+#[test]
+fn progress_goes_to_stdout_and_quiet_keeps_warnings() {
+    let dir = unique_tmp_dir("progress");
+    let data = dir.join("data");
+    fs::write(&data, "1 1:1\n-1 1:-1\n").unwrap();
+    let progress = "*\noptimization finished, #iter = 1\nnu = 0.500000\n\
+                    obj = -0.500000, rho = 0.000000\nnSV = 2, nBSV = 0\nTotal nSV = 2\n";
+    let warning = "WARNING: class label 7 specified in weight is not found\n";
+
+    for (quiet, expected) in [(false, progress), (true, "")] {
+        let mut command = Command::new(bin_path());
+        if quiet {
+            command.arg("-q");
+        }
+        let output = command
+            .args(["-t", "0", "-w7", "2"])
+            .arg(&data)
+            .arg(dir.join("model"))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+        assert_eq!(String::from_utf8_lossy(&output.stderr), warning);
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The weight of a missing class gives a warning, so the tool writes to both outputs.
+#[cfg(unix)]
+#[test]
+fn closed_outputs_keep_the_model() {
+    use std::process::Stdio;
+    let model_path = unique_tmp_dir("svm-train-closed").join("model");
+    let mut child = Command::new(bin_path())
+        .args(["-w777", "2"])
+        .arg(data_file("heart_scale"))
+        .arg(&model_path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    drop(child.stderr.take());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert!(fs::read_to_string(model_path).unwrap().contains("total_sv"));
+}

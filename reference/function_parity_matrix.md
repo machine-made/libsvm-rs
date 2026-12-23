@@ -30,7 +30,7 @@ Legend:
 | `svm_destroy_param` | `vendor/libsvm/svm.cpp:3172` | Rust drop semantics | `crates/libsvm/src/types.rs:68` | Intentional divergence | `Vec` cleanup automatic. |
 | `svm_check_parameter` | `vendor/libsvm/svm.cpp:3178` | `check_parameter` | `crates/libsvm/src/types.rs:179` | Equivalent | Includes nu-SVC feasibility check. |
 | `svm_check_probability_model` | `vendor/libsvm/svm.cpp:3296` | `svm_check_probability_model` | `crates/libsvm/src/types.rs:328` | Equivalent | Direct helper now exposed in library API. |
-| `svm_set_print_string_function` | `vendor/libsvm/svm.cpp:3306` | `set_quiet` | `crates/libsvm/src/lib.rs:26` | Intentional divergence | Quiet toggle exists; arbitrary callback hook is not exposed. |
+| `svm_set_print_string_function` | `vendor/libsvm/svm.cpp:3306` | `set_message_handler` | `crates/libsvm/src/lib.rs` | Equivalent (API shape) | The handler gets progress and warnings apart; without a handler the library prints nothing. |
 
 ## 2) `svm.cpp` utility/helper functions
 
@@ -41,7 +41,7 @@ Legend:
 | `swap` (template) | `vendor/libsvm/svm.cpp:24` | `.swap(...)` | `crates/libsvm/src/*` | Equivalent (API shape) | Native Rust swap on vectors/slices. |
 | `clone` (template helper) | `vendor/libsvm/svm.cpp:25` | `.to_vec()` / `clone()` | `crates/libsvm/src/solver.rs:88` | Equivalent (API shape) | Rust owned buffers replace raw alloc/memcpy. |
 | `powi` | `vendor/libsvm/svm.cpp:30` | `powi` | `crates/libsvm/src/kernel.rs:16` | Equivalent | Same fast exponentiation behavior. |
-| `print_string_stdout` | `vendor/libsvm/svm.cpp:45` | `info` -> `eprint!` when not quiet | `crates/libsvm/src/lib.rs:31` | Equivalent (API shape) | Rust prints to stderr for diagnostics. |
+| `print_string_stdout` | `vendor/libsvm/svm.cpp:45` | `print_message` | `bins/svm-train-rs/src/main.rs` | Equivalent | The tool prints the same progress text to standard output. |
 | `info` | `vendor/libsvm/svm.cpp:52` | `info` | `crates/libsvm/src/lib.rs:31` | Equivalent (API shape) | No varargs formatting callback; formatting done at call sites. |
 | `readline` (model loader helper) | `vendor/libsvm/svm.cpp:2864` | `BufRead::lines()` parsing | `crates/libsvm/src/io.rs:340` | Equivalent (API shape) | Rust line iteration replaces manual growable C buffer. |
 | `read_model_header` | `vendor/libsvm/svm.cpp:2894` | `load_model_from_reader` header parsing branch | `crates/libsvm/src/io.rs:340` | Equivalent | Header keys mapped with structured error handling. |
@@ -123,7 +123,7 @@ Legend:
 
 | Original function | C location | Rust equivalent | Rust location | Status | Notes |
 |---|---|---|---|---|---|
-| `print_null` | `vendor/libsvm/svm-train.c:9` | `set_quiet(true)` path | `bins/svm-train-rs/src/main.rs:188`, `crates/libsvm/src/lib.rs:26` | Equivalent (API shape) | Quiet mode implemented without callback pointer. |
+| `print_null` | `vendor/libsvm/svm-train.c:9` | `print_warning` | `bins/svm-train-rs/src/main.rs` | Equivalent | `-q` stops progress and keeps warnings. |
 | `exit_with_help` | `vendor/libsvm/svm-train.c:11` | `exit_with_help` | `bins/svm-train-rs/src/main.rs:8` | Equivalent | |
 | `exit_input_error` | `vendor/libsvm/svm-train.c:45` | parse errors via `load_problem` + `SvmError` | `crates/libsvm/src/io.rs:155` | Equivalent (API shape) | Structured parse errors replace direct line-exit helper. |
 | `readline` | `vendor/libsvm/svm-train.c:65` | reader lines iteration | `crates/libsvm/src/io.rs:155` | Equivalent (API shape) | |
@@ -136,7 +136,7 @@ Legend:
 
 | Original function | C location | Rust equivalent | Rust location | Status | Notes |
 |---|---|---|---|---|---|
-| `print_null` | `vendor/libsvm/svm-predict.c:8` | `set_quiet(true)` path | `bins/svm-predict-rs/src/main.rs:76`, `crates/libsvm/src/lib.rs:26` | Equivalent (API shape) | |
+| `print_null` | `vendor/libsvm/svm-predict.c:8` | `quiet` flag | `bins/svm-predict-rs/src/main.rs` | Equivalent (API shape) | |
 | `readline` | `vendor/libsvm/svm-predict.c:21` | `load_problem` line parsing | `crates/libsvm/src/io.rs:155` | Equivalent (API shape) | |
 | `exit_input_error` | `vendor/libsvm/svm-predict.c:39` | parse errors via `load_problem` | `crates/libsvm/src/io.rs:155` | Equivalent (API shape) | |
 | `predict` | `vendor/libsvm/svm-predict.c:45` | prediction loop in `main` | `bins/svm-predict-rs/src/main.rs:134` | Equivalent | |

@@ -339,6 +339,7 @@ impl<'a> Solver<'a> {
                 if shrinking {
                     solver.do_shrinking()?;
                 }
+                crate::info(".");
             }
 
             let (wi, wj) = match solver.select_working_set()? {
@@ -347,6 +348,7 @@ impl<'a> Solver<'a> {
                     // Reconstruct gradient and retry
                     solver.reconstruct_gradient()?;
                     solver.active_size = l;
+                    crate::info("*");
                     match solver.select_working_set()? {
                         Some(pair) => {
                             counter = 1; // do shrinking next iteration
@@ -368,8 +370,9 @@ impl<'a> Solver<'a> {
             if solver.active_size < l {
                 solver.reconstruct_gradient()?;
                 solver.active_size = l;
+                crate::info("*");
             }
-            crate::info("WARNING: reaching max number of iterations\n");
+            crate::warn("\nWARNING: reaching max number of iterations\n");
         }
 
         // Calculate rho
@@ -402,7 +405,7 @@ impl<'a> Solver<'a> {
             r,
         };
 
-        crate::info(&format!("optimization finished, #iter = {iter}\n"));
+        crate::info(&format!("\noptimization finished, #iter = {iter}\n"));
 
         Ok(si)
     }
@@ -530,7 +533,7 @@ impl<'a> Solver<'a> {
 
         // `nr_free <= l`, and a slice length is at most `isize::MAX`, so twice the count fits.
         if 2 * nr_free < active_size {
-            crate::info("WARNING: using -h 0 may be faster\n");
+            crate::info("\nWARNING: using -h 0 may be faster\n");
         }
 
         let alpha = cut(&self.alpha, active_size, "alpha")?;
@@ -994,6 +997,7 @@ impl<'a> Solver<'a> {
             self.unshrink = true;
             self.reconstruct_gradient()?;
             self.active_size = self.l;
+            crate::info("*");
         }
 
         let mut i = 0;
@@ -1091,6 +1095,7 @@ impl<'a> Solver<'a> {
             self.unshrink = true;
             self.reconstruct_gradient()?;
             self.active_size = self.l;
+            // C writes no "*" here in `Solver_NU`.
         }
 
         let mut i = 0;

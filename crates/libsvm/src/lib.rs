@@ -156,19 +156,56 @@
     )
 )]
 
+use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+/// A message from training, probability estimation or cross-validation.
+///
+/// The text is the text of C LIBSVM and has its own line ends, so a handler prints it as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Message<'a> {
+    /// Solver progress and results, which C LIBSVM writes to standard output.
+    Progress(&'a str),
+    /// A warning, which C LIBSVM writes to standard error.
+    Warning(&'a str),
+}
+
+static MESSAGE_HANDLER: RwLock<Option<fn(Message<'_>)>> = RwLock::new(None);
 static QUIET_MODE: AtomicBool = AtomicBool::new(false);
 static SUPPRESS_INFO_DEPTH: AtomicUsize = AtomicUsize::new(0);
 
-/// Enable or disable quiet mode. When quiet, solver diagnostic messages
-/// are suppressed (equivalent to LIBSVM's `-q` flag).
+/// Set the function that receives the messages of this process, or remove it with `None`.
+///
+/// The library itself prints nothing. This function corresponds to
+/// `svm_set_print_string_function` of C LIBSVM.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::{Message, set_message_handler};
+///
+/// set_message_handler(Some(|message| match message {
+///     Message::Progress(text) => print!("{text}"),
+///     Message::Warning(text) => eprint!("{text}"),
+/// }));
+/// // Training now reports its progress.
+/// set_message_handler(None);
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+pub fn set_message_handler(handler: Option<fn(Message<'_>)>) {
+    *MESSAGE_HANDLER
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = handler;
+}
+
+/// Enable or disable quiet mode. In quiet mode, the handler of
+/// [`set_message_handler`] receives no messages.
 ///
 /// # Example
 ///
 /// ```
 /// libsvm_rs::set_quiet(true);
-/// // Solver progress messages are now suppressed.
+/// // The message handler now receives nothing.
 /// libsvm_rs::set_quiet(false);
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
@@ -176,10 +213,26 @@ pub fn set_quiet(quiet: bool) {
     QUIET_MODE.store(quiet, Ordering::Relaxed);
 }
 
-/// Print an info message to stderr (suppressed in quiet mode).
-pub(crate) fn info(msg: &str) {
-    if !QUIET_MODE.load(Ordering::Relaxed) && SUPPRESS_INFO_DEPTH.load(Ordering::Relaxed) == 0 {
-        eprint!("{msg}");
+/// Send solver progress to the message handler.
+pub(crate) fn info(text: &str) {
+    send(Message::Progress(text));
+}
+
+/// Send a warning to the message handler.
+pub(crate) fn warn(text: &str) {
+    send(Message::Warning(text));
+}
+
+fn send(message: Message<'_>) {
+    if QUIET_MODE.load(Ordering::Relaxed) || SUPPRESS_INFO_DEPTH.load(Ordering::Relaxed) != 0 {
+        return;
+    }
+    // Copy the handler out, so that it can call `set_message_handler` itself.
+    let handler = *MESSAGE_HANDLER
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(handler) = handler {
+        handler(message);
     }
 }
 
