@@ -9,7 +9,8 @@ import subprocess
 from pathlib import Path
 
 PRINT = re.compile(r"\b(?:print|println|eprint|eprintln|dbg)\s*!\s*[(\[{]")
-FORBID = re.compile(r"#!\s*\[\s*forbid\s*\([^)]*\bunsafe_code\b")
+# Crate attributes come before the first item, so no brace or semicolon is before them.
+FORBID = re.compile(r"\A[^{;]*#!\s*\[\s*forbid\s*\([^)]*\bunsafe_code\b")
 # A line comment, the start of a block comment, a raw string, a string or a character.
 TEXT = re.compile(
     r"""//[^\n]*|/\*|\b[bc]?r(\#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\.[^']*|[^\\'])'""",
@@ -72,7 +73,9 @@ def check(root: Path, unsafe_boundary: str = "") -> list[str]:
         code = code_only(path.read_text(encoding="utf-8"))
         is_library = (
             "src" in rel.parts
-            and not {"bin", "bins"} & set(rel.parts)
+            and "bin" not in rel.parts
+            # The workspace folder for tools. A tool can have a library too.
+            and (rel.parts[0] != "bins" or path.name == "lib.rs")
             and path.name != "main.rs"
             and "examples" not in rel.parts
             and "fuzz" not in rel.parts

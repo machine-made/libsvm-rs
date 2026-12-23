@@ -177,6 +177,22 @@ fn negative_feature_index_returns_error_instead_of_panicking() {
 }
 
 #[test]
+fn feature_index_limit_is_the_largest_index_that_works() {
+    let dir = unique_tmp_dir("svm-scale-limit");
+    fs::write(dir.join("last"), "1 10000000:1\n2 10000000:3\n").unwrap();
+    let (stdout, _) = scale(&dir, &["last"]);
+    assert_eq!(stdout, "1 10000000:-1 \n2 10000000:1 \n");
+
+    let output = scale_text("svm-scale-over-limit", "1 10000001:1\n");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("feature index 10000001 exceeds limit (10000000)"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn y_scaling_requires_two_bounds() {
     let dir = unique_tmp_dir("svm-scale-bad-y");
     let data_path = dir.join("tiny.scale");
@@ -401,27 +417,41 @@ fn closed_output_pipe_does_not_panic() {
 fn rows_before_a_late_error_are_written() {
     use std::io::Write;
     use std::process::Stdio;
+    use std::time::{Duration, Instant};
     let dir = unique_tmp_dir("svm-scale-late");
     let pipes = [dir.join("data"), dir.join("second"), dir.join("third")];
     for pipe in &pipes {
         assert!(Command::new("mkfifo").arg(pipe).status().unwrap().success());
     }
-    let child = Command::new(bin_path())
+    let mut child = Command::new(bin_path())
         .arg(&pipes[0])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    for (read, text) in ["1 1:1\n2 1:3\n", "1 1:1\n2 1:3\n", "1 1:1\n2 1:x\n"]
-        .into_iter()
-        .enumerate()
-    {
-        // Opening waits for the tool, so the next pipe takes the name while this one is read.
-        let mut writer = fs::OpenOptions::new().write(true).open(&pipes[0]).unwrap();
-        if let Some(next) = pipes.get(read + 1) {
-            fs::rename(next, &pipes[0]).unwrap();
+    // A tool that stops early never opens the next pipe, and the thread then waits for ever.
+    // Nothing joins the thread, so the test still ends.
+    std::thread::spawn(move || {
+        for (read, text) in ["1 1:1\n2 1:3\n", "1 1:1\n2 1:3\n", "1 1:1\n2 1:x\n"]
+            .into_iter()
+            .enumerate()
+        {
+            // Opening waits for the tool, so the next pipe takes the name while this one is read.
+            let mut writer = fs::OpenOptions::new().write(true).open(&pipes[0]).unwrap();
+            if let Some(next) = pipes.get(read + 1) {
+                fs::rename(next, &pipes[0]).unwrap();
+            }
+            writer.write_all(text.as_bytes()).unwrap();
         }
-        writer.write_all(text.as_bytes()).unwrap();
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            // The checks below then fail, because the message is missing.
+            child.kill().unwrap();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
     let output = child.wait_with_output().unwrap();
     assert!(!output.status.success());

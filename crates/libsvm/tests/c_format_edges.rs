@@ -220,6 +220,7 @@ fn three_class_model_survives_save_and_load() {
     let mut text = Vec::new();
     save_model_to_writer(&mut text, &model).unwrap();
     let loaded = load_model_from_reader(&text[..]).unwrap();
+    // Zero tolerance: 17 digits restore every value exactly, and a label is a whole number.
     assert_eq!(loaded.sv_coef, model.sv_coef);
     for (row, label) in problem.instances.iter().zip(&problem.labels) {
         assert_eq!(predict(&loaded, row).to_bits(), label.to_bits());

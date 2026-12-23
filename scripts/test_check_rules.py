@@ -17,7 +17,9 @@ def problems(code: str, name: str = "src/part.rs") -> list[str]:
         source = Path(root) / name
         source.parent.mkdir(parents=True)
         source.write_text(code, encoding="utf-8")
-        return [problem.removeprefix(f"{name}: ") for problem in check(Path(root))]
+        return [
+            problem.removeprefix(f"{Path(name)}: ") for problem in check(Path(root))
+        ]
 
 
 class Rules(unittest.TestCase):
@@ -43,6 +45,7 @@ class Rules(unittest.TestCase):
             "writeln!(out)?;",
             "/* outer /* inner */ unsafe */",
             """let x = r#"say "unsafe" here"#;""",
+            """const S: &str = r#""println![]""#;""",
         ):
             with self.subTest(code):
                 self.assertEqual(problems(code), [])
@@ -53,12 +56,25 @@ class Rules(unittest.TestCase):
     def test_tools_may_print(self) -> None:
         self.assertEqual(problems('println!("x");', "bins/tool/src/helper.rs"), [])
 
+    def test_a_library_next_to_a_tool_may_not_print(self) -> None:
+        code = '#![forbid(unsafe_code)]\nprintln!("x");'
+        self.assertEqual(problems(code, "bins/tool/src/lib.rs"), [PRINTS])
+
+    def test_a_library_module_named_bins_may_not_print(self) -> None:
+        self.assertEqual(problems('println!("x");', "src/bins/mod.rs"), [PRINTS])
+
     def test_only_an_active_attribute_forbids_unsafe_code(self) -> None:
-        self.assertEqual(problems("#![forbid(unsafe_code)]", "src/lib.rs"), [])
+        for code in (
+            "#![forbid(unsafe_code)]",
+            "//! Text; {more}\n#![no_std]\n#![forbid(unused_imports, unsafe_code)]",
+        ):
+            with self.subTest(code):
+                self.assertEqual(problems(code, "src/lib.rs"), [])
         for code in (
             "",
             "// #![forbid(unsafe_code)]",
             'const X: &str = "#![forbid(unsafe_code)]";',
+            "pub mod child { #![forbid(unsafe_code, unused_imports)] }",
         ):
             with self.subTest(code):
                 self.assertEqual(
