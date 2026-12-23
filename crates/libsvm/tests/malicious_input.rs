@@ -14,9 +14,12 @@
     clippy::panic,
     reason = "A test panics when the loader accepts a bad file"
 )]
-#![expect(
-    clippy::indexing_slicing,
-    reason = "The fixture model stores one coefficient row and one rho"
+#![cfg_attr(
+    feature = "serde",
+    expect(
+        clippy::indexing_slicing,
+        reason = "The fixture model stores one coefficient row and one rho"
+    )
 )]
 
 use std::path::PathBuf;

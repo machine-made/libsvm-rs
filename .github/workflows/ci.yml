@@ -204,6 +204,10 @@ jobs:
       - name: Install cargo-semver-checks
         run: cargo install cargo-semver-checks --locked
       - name: Run cargo-semver-checks
+        env:
+          # The baseline is our own last release, which can be younger than the waiting time
+          # in .cargo/config.toml.
+          CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE: allow
         run: cargo semver-checks check-release --all-features
 
   msrv:

@@ -11,6 +11,8 @@ set -euo pipefail
 python3 scripts/check_rules.py .
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo clippy --locked --all-targets --features rayon -- -D warnings
+cargo clippy --locked --all-targets --no-default-features -- -D warnings
 make -C vendor/libsvm
 cargo build --locked --all-targets --all-features
 cargo nextest run --locked --all-features
