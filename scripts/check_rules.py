@@ -8,7 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 
-PRINT = re.compile(r"\b(?:print|println|eprint|eprintln|dbg)!\s*\(")
+PRINT = re.compile(r"\b(?:print|println|eprint|eprintln|dbg)!\s*[(\[{]")
 UNSAFE = re.compile(r"\bunsafe\b")
 PROLIFERATION = re.compile(
     r"(?:^|[._-])(?:old|backup|copy|final|new|v[2-9])(?:[._-]|$)", re.I
