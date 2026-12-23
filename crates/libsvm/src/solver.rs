@@ -1495,6 +1495,206 @@ mod tests {
         assert_fault(solver.select_working_set_nu(), "y", 4, 1);
     }
 
+    /// Q matrix with one stored row for each index.
+    struct TableQ {
+        qd: Vec<f64>,
+        rows: Vec<Vec<Qfloat>>,
+    }
+
+    impl QMatrix for TableQ {
+        fn get_q(&mut self, i: usize, len: usize) -> &[Qfloat] {
+            self.rows
+                .get(i)
+                .and_then(|row| row.get(..len))
+                .unwrap_or(&[])
+        }
+
+        fn get_qd(&self) -> &[f64] {
+            &self.qd
+        }
+
+        fn swap_index(&mut self, _i: usize, _j: usize) {}
+    }
+
+    /// One row of a nu problem: label, status, gradient.
+    type NuRow = (i8, AlphaStatus, f64);
+
+    const LOWER: AlphaStatus = AlphaStatus::LowerBound;
+    const UPPER: AlphaStatus = AlphaStatus::UpperBound;
+    const FREE: AlphaStatus = AlphaStatus::Free;
+
+    /// Select a pair. `q` lists symmetric entries `(i, j, value)`; every other entry is zero.
+    fn nu_pair(
+        rows: &[NuRow],
+        qd: &[f64],
+        q: &[(usize, usize, Qfloat)],
+        eps: f64,
+    ) -> Option<(usize, usize)> {
+        let n = rows.len();
+        let table: Vec<Vec<Qfloat>> = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| {
+                        q.iter()
+                            .find(|&&(a, b, _)| (a, b) == (i, j) || (b, a) == (i, j))
+                            .map_or(0.0, |&(_, _, value)| value)
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut solver = bare(SolverVariant::Nu, n, n);
+        solver.y = rows.iter().map(|row| row.0).collect();
+        solver.alpha_status = rows.iter().map(|row| row.1).collect();
+        solver.g = rows.iter().map(|row| row.2).collect();
+        solver.qd = qd.to_vec();
+        solver.q = Box::new(TableQ {
+            qd: qd.to_vec(),
+            rows: table,
+        });
+        solver.eps = eps;
+        let picked = solver.select_working_set_nu();
+        assert!(picked.is_ok());
+        picked.unwrap_or(None)
+    }
+
+    /// Check a case and its mirror image.
+    ///
+    /// The mirror changes each label, each gradient sign and each bound, so it must give the same pair.
+    #[track_caller]
+    fn assert_nu_pair(
+        rows: &[NuRow],
+        qd: &[f64],
+        q: &[(usize, usize, Qfloat)],
+        eps: f64,
+        expected: Option<(usize, usize)>,
+    ) {
+        assert_eq!(nu_pair(rows, qd, q, eps), expected, "given labels");
+        let mirror: Vec<NuRow> = rows
+            .iter()
+            .map(|&(y, status, g)| {
+                let status = match status {
+                    AlphaStatus::LowerBound => UPPER,
+                    AlphaStatus::UpperBound => LOWER,
+                    AlphaStatus::Free => FREE,
+                };
+                (y.wrapping_neg(), status, -g)
+            })
+            .collect();
+        assert_eq!(nu_pair(&mirror, qd, q, eps), expected, "mirrored labels");
+    }
+
+    #[test]
+    fn nu_pair_takes_the_largest_decrease_and_not_the_largest_gradient() {
+        // Row 1: 5^2 / (2 + 3 - 2 * 0.5) = 6.25. Row 2: 4^2 / (2 + 1 - 2 * 0.5) = 8.
+        // Row 3: 4.5^2 / (2 + 4 - 2 * 0.25) = 3.68.
+        let rows = [
+            (1, LOWER, -3.0),
+            (1, UPPER, 2.0),
+            (1, UPPER, 1.0),
+            (1, UPPER, 1.5),
+        ];
+        let q = [(0, 1, 0.5), (0, 2, 0.5), (0, 3, 0.25)];
+        assert_nu_pair(&rows, &[2.0, 3.0, 1.0, 4.0], &q, 0.001, Some((0, 2)));
+    }
+
+    #[test]
+    fn nu_pair_uses_the_diagonal_and_the_q_row_of_the_first_index() {
+        let rows = [(1, LOWER, -1.0), (1, UPPER, 1.0), (1, UPPER, 1.0)];
+        // The same gradients: the smaller curvature wins, in either order.
+        assert_nu_pair(&rows, &[1.0, 2.0, 3.0], &[], 0.001, Some((0, 1)));
+        assert_nu_pair(&rows, &[1.0, 3.0, 2.0], &[], 0.001, Some((0, 2)));
+        // Curvatures 5 - 2 * 1.5 = 2 and 4 - 2 * 0.5 = 3.
+        let q = [(0, 1, 1.5), (0, 2, 0.5)];
+        assert_nu_pair(&rows, &[1.0, 4.0, 3.0], &q, 0.001, Some((0, 1)));
+        // Gradient differences 3 and 2, curvatures 4 + 4 and 4 + 1: 9 / 8 against 4 / 5.
+        let rows = [(1, LOWER, -1.0), (1, UPPER, 2.0), (1, UPPER, 1.0)];
+        assert_nu_pair(&rows, &[4.0, 4.0, 1.0], &[], 0.001, Some((0, 1)));
+    }
+
+    #[test]
+    fn nu_pair_takes_the_last_of_equal_rows() {
+        let rows = [
+            (1, LOWER, -1.0),
+            (1, LOWER, -1.0),
+            (1, UPPER, 1.0),
+            (1, UPPER, 1.0),
+        ];
+        assert_nu_pair(&rows, &[1.0; 4], &[], 0.001, Some((1, 3)));
+    }
+
+    #[test]
+    fn nu_pair_leaves_out_rows_at_the_wrong_bound() {
+        // Row 0 has the best gradient for the first index but cannot grow.
+        // Row 3 has the best gradient for the second index but cannot shrink.
+        let rows = [
+            (1, UPPER, -9.0),
+            (1, FREE, -1.0),
+            (1, FREE, 1.0),
+            (1, LOWER, 9.0),
+        ];
+        assert_nu_pair(&rows, &[1.0; 4], &[], 0.001, Some((1, 2)));
+    }
+
+    #[test]
+    fn nu_pair_leaves_out_rows_that_do_not_violate() {
+        // Row 1 has gradient difference -4 and would give 16 / 2. Row 2 gives 1 / 2.
+        let rows = [(1, LOWER, -1.0), (1, UPPER, -3.0), (1, UPPER, 0.0)];
+        assert_nu_pair(&rows, &[1.0; 3], &[], 0.001, Some((0, 2)));
+        assert_nu_pair(&rows[..2], &[1.0; 2], &[], 0.001, None);
+        // A gradient difference of zero is no violation. Only a tolerance of zero can show this:
+        // with a positive tolerance the stopping rule ends the search first.
+        let rows = [(1, LOWER, -1.0), (1, UPPER, -1.0)];
+        assert_nu_pair(&rows, &[1.0; 2], &[], 0.0, None);
+    }
+
+    #[test]
+    fn nu_pair_replaces_a_curvature_of_zero_or_less() {
+        let rows = [(1, LOWER, -3.0), (1, UPPER, 2.0), (1, UPPER, 1.0)];
+        // Both curvatures are 0: 25 / TAU against 16 / TAU. A division by zero would make them equal.
+        let zero = [(0, 1, 1.0), (0, 2, 1.0)];
+        assert_nu_pair(&rows, &[1.0; 3], &zero, 0.001, Some((0, 1)));
+        // Both curvatures are -2.
+        let negative = [(0, 1, 2.0), (0, 2, 2.0)];
+        assert_nu_pair(&rows, &[1.0; 3], &negative, 0.001, Some((0, 1)));
+        // Row 1 has curvature 0, row 2 has curvature 2.
+        let rows = [(1, LOWER, -1.0), (1, UPPER, 0.0), (1, UPPER, 3.0)];
+        assert_nu_pair(&rows, &[1.0; 3], &[(0, 1, 1.0)], 0.001, Some((0, 1)));
+        // A gradient difference of 2^-20 gives 0.91 with TAU. Row 2 gives 4 / 2.
+        let small = 1.0 / 1_048_576.0;
+        let rows = [(1, LOWER, -1.0), (1, UPPER, small - 1.0), (1, UPPER, 1.0)];
+        assert_nu_pair(&rows, &[1.0; 3], &[(0, 1, 1.0)], 0.001, Some((0, 2)));
+    }
+
+    #[test]
+    fn nu_pair_stops_only_below_the_tolerance() {
+        let rows = [(1, LOWER, -0.5), (1, UPPER, 1.5)];
+        assert_nu_pair(&rows, &[1.0; 2], &[], 2.0, Some((0, 1)));
+        assert_nu_pair(&rows, &[1.0; 2], &[], 2.5, None);
+        // The largest violation decides, although the selected row 1 has a smaller one.
+        let rows = [(1, LOWER, -0.5), (1, UPPER, 0.5), (1, UPPER, 1.5)];
+        assert_nu_pair(&rows, &[1.0, 0.5, 9.0], &[], 2.0, Some((0, 1)));
+        let rows = [(1, LOWER, -0.5), (1, UPPER, 1.5), (1, UPPER, 0.5)];
+        assert_nu_pair(&rows, &[1.0, 9.0, 0.5], &[], 2.0, Some((0, 2)));
+    }
+
+    #[test]
+    fn nu_pair_stays_inside_one_class() {
+        // The rows of the first class give 4 / 2, the rows of the second class give 9 / 2.
+        let rows = [
+            (1, LOWER, -1.0),
+            (1, UPPER, 1.0),
+            (-1, UPPER, 2.0),
+            (-1, LOWER, -1.0),
+        ];
+        assert_nu_pair(&rows, &[1.0; 4], &[], 0.001, Some((2, 3)));
+        // One class violates by 3, the other by 2.
+        assert_nu_pair(&rows, &[1.0; 4], &[], 3.0, Some((2, 3)));
+        assert_nu_pair(&rows, &[1.0; 4], &[], 3.5, None);
+        // A violation across the two classes does not count.
+        let rows = [(1, LOWER, -5.0), (-1, LOWER, -5.0)];
+        assert_nu_pair(&rows, &[1.0; 2], &[], 0.001, None);
+    }
+
     #[test]
     fn select_working_set_standard_rejects_an_active_count_above_the_row_count() {
         let mut solver = bare(SolverVariant::Standard, 4, 4);
