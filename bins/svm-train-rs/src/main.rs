@@ -16,8 +16,9 @@ use libsvm_rs::{
     KernelType, LoadOptions, Message, SvmError, SvmParameter, SvmProblem, SvmType,
     accuracy_percentage, check_parameter, regression_metrics,
 };
+use std::fmt;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{self, BufReader, Write};
 use std::path::Path;
 use std::process;
 
@@ -30,7 +31,7 @@ fn load_problem(path: &str) -> Result<SvmProblem, SvmError> {
 /// Prints solver progress to standard output and warnings to standard error, as C does.
 fn print_message(message: Message<'_>) {
     match message {
-        Message::Progress(text) => print!("{text}"),
+        Message::Progress(text) => say(format_args!("{text}")),
         Message::Warning(text) => eprint!("{text}"),
     }
 }
@@ -41,8 +42,14 @@ fn print_warning(message: Message<'_>) {
     }
 }
 
+/// Prints to standard output. C also ignores a failed write here. A closed pipe ends the
+/// C tool, but this tool continues, so that it still writes its result file.
+fn say(text: fmt::Arguments<'_>) {
+    let _ = io::stdout().write_fmt(text);
+}
+
 fn exit_with_help() -> ! {
-    print!(
+    say(format_args!(
         "\
 Usage: svm-train [options] training_set_file [model_file]
 options:
@@ -72,7 +79,7 @@ options:
 -v n: n-fold cross validation mode
 -q : quiet mode (no outputs)
 "
-    );
+    ));
     process::exit(1);
 }
 
@@ -257,13 +264,19 @@ fn do_cross_validation(problem: &libsvm_rs::SvmProblem, param: &SvmParameter, nr
     let target = svm_cross_validation(problem, param, nr_fold);
     if matches!(param.svm_type, SvmType::EpsilonSvr | SvmType::NuSvr) {
         let (mse, r2) = regression_metrics(&target, &problem.labels);
-        println!("Cross Validation Mean squared error = {}", format_g(mse));
-        println!(
-            "Cross Validation Squared correlation coefficient = {}",
+        say(format_args!(
+            "Cross Validation Mean squared error = {}\n",
+            format_g(mse)
+        ));
+        say(format_args!(
+            "Cross Validation Squared correlation coefficient = {}\n",
             format_g(r2)
-        );
+        ));
     } else {
         let correct = accuracy_percentage(&target, &problem.labels);
-        println!("Cross Validation Accuracy = {}%", format_g(correct));
+        say(format_args!(
+            "Cross Validation Accuracy = {}%\n",
+            format_g(correct)
+        ));
     }
 }

@@ -18,6 +18,7 @@ use libsvm_rs::{
     LoadOptions, Message, SvmError, SvmModel, SvmProblem, SvmType, regression_metrics,
     set_message_handler, svm_check_probability_model,
 };
+use std::fmt;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
 use std::process;
@@ -33,15 +34,21 @@ fn load_problem(path: &str) -> Result<SvmProblem, SvmError> {
     load_problem_from_reader_with_options(reader, &LoadOptions::trusted_input())
 }
 
+/// Prints to standard output. C also ignores a failed write here. A closed pipe ends the
+/// C tool, but this tool continues, so that it still writes its result file.
+fn say(text: fmt::Arguments<'_>) {
+    let _ = io::stdout().write_fmt(text);
+}
+
 fn exit_with_help() -> ! {
-    print!(
+    say(format_args!(
         "\
 Usage: svm-predict [options] test_file model_file output_file
 options:
 -b probability_estimates: whether to predict probability estimates, 0 or 1 (default 0); for one-class SVM only 0 is supported
 -q : quiet mode (no outputs)
 "
-    );
+    ));
     process::exit(1);
 }
 
@@ -120,7 +127,7 @@ fn main() {
 
     // As in C, `-q` stops the messages of this tool and keeps those of the library.
     set_message_handler(Some(|message| match message {
-        Message::Progress(text) => print!("{text}"),
+        Message::Progress(text) => say(format_args!("{text}")),
         Message::Warning(text) => eprint!("{text}"),
     }));
 
@@ -138,7 +145,9 @@ fn main() {
             process::exit(1);
         }
     } else if svm_check_probability_model(&model) && !quiet {
-        println!("Model supports probability estimates, but disabled in prediction.");
+        say(format_args!(
+            "Model supports probability estimates, but disabled in prediction.\n"
+        ));
     }
 
     // Load test data
@@ -161,11 +170,11 @@ fn main() {
         if matches!(svm_type, SvmType::EpsilonSvr | SvmType::NuSvr) {
             if !quiet {
                 let sigma = model.svr_probability().unwrap_or(0.0);
-                println!(
+                say(format_args!(
                     "Prob. model for test data: target value = predicted value + z,\n\
-                     z: Laplace distribution e^(-|z|/sigma)/(2sigma),sigma={}",
+                     z: Laplace distribution e^(-|z|/sigma)/(2sigma),sigma={}\n",
                     format_g(sigma)
-                );
+                ));
             }
         } else if svm_type == SvmType::OneClass {
             write_or_exit(writeln!(out, "label normal outlier"), output_file);
@@ -212,11 +221,14 @@ fn main() {
     if !quiet {
         if matches!(svm_type, SvmType::EpsilonSvr | SvmType::NuSvr) {
             let (mse, r2) = regression_metrics(&predictions, &problem.labels);
-            println!("Mean squared error = {} (regression)", format_g(mse));
-            println!(
-                "Squared correlation coefficient = {} (regression)",
+            say(format_args!(
+                "Mean squared error = {} (regression)\n",
+                format_g(mse)
+            ));
+            say(format_args!(
+                "Squared correlation coefficient = {} (regression)\n",
                 format_g(r2)
-            );
+            ));
         } else {
             let total = problem.labels.len();
             #[expect(
@@ -228,12 +240,12 @@ fn main() {
                 .zip(problem.labels.iter())
                 .filter(|&(&p, &l)| p == l)
                 .count();
-            println!(
-                "Accuracy = {}% ({}/{}) (classification)",
+            say(format_args!(
+                "Accuracy = {}% ({}/{}) (classification)\n",
                 format_g(100.0 * correct as f64 / total as f64),
                 correct,
                 total
-            );
+            ));
         }
     }
 }

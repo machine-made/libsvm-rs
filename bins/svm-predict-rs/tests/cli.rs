@@ -291,3 +291,26 @@ fn full_disk_is_reported() {
         "stderr: {stderr}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn closed_standard_output_keeps_the_predictions() {
+    use std::process::Stdio;
+    let output_path = unique_tmp_dir("svm-predict-closed").join("predictions.txt");
+    let mut child = Command::new(bin_path())
+        .arg(data_file("heart_scale"))
+        .arg(data_file("heart_scale.model"))
+        .arg(&output_path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
+    assert_eq!(
+        fs::read_to_string(output_path).unwrap().lines().count(),
+        270
+    );
+}
