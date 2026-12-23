@@ -176,14 +176,14 @@ def main() -> int:
     failed = [problems for problems, _ in results if problems]
     for problem in [p for problems in failed for p in problems][: args.show]:
         print(problem)
-    unfinished = sum(not complete and not problems for problems, complete in results)
-    finished = args.cases - unfinished
+    identical = sum(complete and not problems for problems, complete in results)
+    unfinished = sum(not complete for _, complete in results)
     print(
-        f"tool bytes: {finished - len(failed)} of {finished} cases identical, "
+        f"tool bytes: {identical} of {args.cases} cases identical, {len(failed)} different, "
         f"{unfinished} not compared in full because a solver ran past 5 seconds"
     )
     # A run that compared little must not pass.
-    return bool(failed) or finished < args.cases * 0.9
+    return bool(failed) or identical < args.cases * 0.9
 
 
 if __name__ == "__main__":

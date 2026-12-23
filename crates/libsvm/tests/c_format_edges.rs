@@ -196,6 +196,18 @@ fn one_class_training_accepts_any_number_of_labels() {
     assert!(expected.has_probability_model());
     for labels in [vec![], vec![1.0; 3], vec![1.0; 30]] {
         rows.labels = labels;
+        check_parameter(&rows, &param).unwrap();
         assert_eq!(svm_train(&rows, &param), expected);
     }
+
+    rows.labels.clear();
+    rows.instances.push(vec![SvmNode {
+        index: 1,
+        value: f64::NAN,
+    }]);
+    let error = check_parameter(&rows, &param).unwrap_err().to_string();
+    assert!(error.contains("feature 1 of row 21"), "{error}");
+    rows.instances.clear();
+    let error = check_parameter(&rows, &param).unwrap_err().to_string();
+    assert!(error.contains("no instances"), "{error}");
 }

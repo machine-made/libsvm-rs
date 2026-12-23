@@ -369,3 +369,22 @@ fn progress_goes_to_stdout_and_quiet_keeps_warnings() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn closed_standard_output_keeps_the_model() {
+    use std::process::Stdio;
+    let model_path = unique_tmp_dir("svm-train-closed").join("model");
+    let mut child = Command::new(bin_path())
+        .arg(data_file("heart_scale"))
+        .arg(&model_path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
+    assert!(fs::read_to_string(model_path).unwrap().contains("total_sv"));
+}

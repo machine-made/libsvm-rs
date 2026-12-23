@@ -553,7 +553,8 @@ pub fn predict_one_class_probability(prob_density_marks: &[f64], dec_value: f64)
 /// Matches LIBSVM's `svm_one_class_probability`.
 /// # Panics
 ///
-/// Panics if row lengths differ, mark arithmetic overflows, or prediction rejects the model.
+/// Panics if mark arithmetic overflows or prediction rejects the model.
+/// The labels are not read, so their number does not matter.
 ///
 /// # Example
 ///
@@ -569,24 +570,12 @@ pub fn predict_one_class_probability(prob_density_marks: &[f64], dec_value: f64)
 /// ```
 #[must_use]
 pub fn svm_one_class_probability(prob: &SvmProblem, model: &SvmModel) -> Option<Vec<f64>> {
-    let marks = try_one_class_probability(prob, model);
+    let marks = one_class_density_marks(&prob.instances, model);
     #[expect(
         clippy::expect_used,
-        reason = "try_one_class_probability checks row lengths and density mark indices"
+        reason = "one_class_density_marks checks the density mark indices"
     )]
-    marks.expect(
-        "one-class probability requires consistent row lengths and representable mark indices; pass one label per instance",
-    )
-}
-
-fn try_one_class_probability(
-    prob: &SvmProblem,
-    model: &SvmModel,
-) -> Result<Option<Vec<f64>>, &'static str> {
-    if prob.labels.len() != prob.instances.len() {
-        return Err("inconsistent row lengths; pass one label per instance");
-    }
-    one_class_density_marks(&prob.instances, model)
+    marks.expect("one-class probability requires representable mark indices")
 }
 
 /// Density marks from the rows alone. `Ok(None)` means too few rows.
@@ -789,13 +778,20 @@ mod tests {
     }
 
     #[test]
-    fn try_one_class_probability_rejects_inconsistent_rows() {
-        let problem = SvmProblem {
-            labels: vec![1.0],
-            instances: Vec::new(),
+    fn one_class_probability_ignores_the_number_of_labels() {
+        let mut problem = crate::io::load_problem(&data_dir().join("heart_scale")).unwrap();
+        let param = SvmParameter {
+            svm_type: crate::types::SvmType::OneClass,
+            gamma: 0.1,
+            ..SvmParameter::default()
         };
-        let model = crate::io::load_model(&data_dir().join("heart_scale.model")).unwrap();
-        assert!(try_one_class_probability(&problem, &model).is_err());
+        let model = crate::train::svm_train(&problem, &param);
+        let expected = svm_one_class_probability(&problem, &model);
+        assert!(expected.is_some());
+        for labels in [vec![], vec![1.0; 3], vec![1.0; 300]] {
+            problem.labels = labels;
+            assert_eq!(svm_one_class_probability(&problem, &model), expected);
+        }
     }
 
     #[test]

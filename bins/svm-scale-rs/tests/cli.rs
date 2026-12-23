@@ -382,5 +382,42 @@ fn closed_output_pipe_does_not_panic() {
         .unwrap();
     drop(child.stdout.take());
     let output = child.wait_with_output().unwrap();
+    assert!(!output.status.success());
     assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
+}
+
+/// The tool reads the data file three times. Each read gets its own pipe, so that
+/// only the last one sees the damaged row.
+#[cfg(unix)]
+#[test]
+fn rows_before_a_late_error_are_written() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = unique_tmp_dir("svm-scale-late");
+    let pipes = [dir.join("data"), dir.join("second"), dir.join("third")];
+    for pipe in &pipes {
+        assert!(Command::new("mkfifo").arg(pipe).status().unwrap().success());
+    }
+    let child = Command::new(bin_path())
+        .arg(&pipes[0])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for (read, text) in ["1 1:1\n2 1:3\n", "1 1:1\n2 1:3\n", "1 1:1\n2 1:x\n"]
+        .into_iter()
+        .enumerate()
+    {
+        // Opening waits for the tool, so the next pipe takes the name while this one is read.
+        let mut writer = fs::OpenOptions::new().write(true).open(&pipes[0]).unwrap();
+        if let Some(next) = pipes.get(read + 1) {
+            fs::rename(next, &pipes[0]).unwrap();
+        }
+        writer.write_all(text.as_bytes()).unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("invalid value at line 2"), "{stderr}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "1 1:-1 \n");
 }

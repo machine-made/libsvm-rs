@@ -8,7 +8,6 @@
 - Added `scripts/compare_tool_bytes.py`, which runs the C tools and the Rust tools on random data and compares every output file byte for byte
 - Added `set_message_handler`, which corresponds to `svm_set_print_string_function` of C LIBSVM and receives solver progress and warnings
 - Added parallel training to the `rayon` feature: several threads compute one large kernel column, and the model stays the same in every bit; small problems and the default build stay on one thread
-- Fixed the library text formatter, which could remove integer trailing zeros in fixed notation: `95859256024578960` became `9585925602457896`, ten times too small.
 - Fixed predictions with three or more classes when two classes tie for the most votes; `predict` and `svm-predict-rs` returned the last tied class, and now return the first, as C LIBSVM does
 - Fixed the fold shuffle of a class with one member; it now draws one random value, as in C, which changes later stratified cross-validation folds for problems with such a class
 - Fixed the model loader and the model writer, which now reject a precomputed-kernel sample serial number above `i32::MAX`; before, the loader accepted it and the writer silently wrote `2147483647`; C LIBSVM casts the serial to an `int` wherever it uses it; the errors of the loader, the writer and `check_parameter` name the value and the limit; `save_model` checks every serial before it creates the file, so a failed save no longer truncates an existing model file
@@ -16,7 +15,10 @@
 - Fixed `save_model` returning success when the disk became full during the last write; it now returns the error, and `svm-predict-rs` reports the same error for its output file
 - Fixed `load_problem` reading a number that is too large, such as `1e999`, as infinity, which gave a model of NaN; it now returns an error that names the line, as `svm-train` does
 - Fixed `check_parameter` and `SvmParameter::validate` accepting NaN; they now return an error that names the parameter or the row, also for an infinite feature, an infinite `gamma`, `coef0` or `p`, and a class label outside the `i32` range
-- Fixed one-class training panicking when the problem has fewer labels than rows; it ignores the labels and now accepts any number of them
+- Fixed one-class training panicking, and `check_parameter` returning an error, when a problem has fewer labels than rows; one-class training ignores the labels, so both now accept any number of them
+- Fixed `svm_one_class_probability` panicking when the number of labels differs from the number of rows; it never reads the labels
+- Fixed `svm-train-rs` and `svm-predict-rs` stopping without a model or predictions when standard output is closed; the messages are lost, and the result file is complete
+- Fixed `svm-scale-rs` losing rows that it had already scaled when a later row could not be read
 - Fixed numbers next to a power of ten in model files, scaling files and `format_g`, for example `9.9999999999999991e-05` and `1e+06`; the text is now the same as C `printf`
 - Fixed `svm-scale-rs` writing rows without a label, or with a value replaced by zero, when it could not read the input; it now names a line that it cannot parse and stops before it writes data, and it also stops for a damaged `-r` file
 - Fixed `svm-scale-rs` panicking when the reader of its output closes early, for example `svm-scale-rs data | head`
