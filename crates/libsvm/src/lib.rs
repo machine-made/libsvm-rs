@@ -312,3 +312,27 @@ pub use io::LoadOptions;
 pub use metrics::{accuracy_percentage, regression_metrics};
 /// Public LIBSVM-compatible types and helper functions.
 pub use types::*;
+
+#[cfg(all(test, feature = "rayon"))]
+mod tests {
+    use super::{in_parallel_fold, inside_parallel_fold};
+
+    #[test]
+    fn a_fold_is_marked_until_it_ends() {
+        assert!(!inside_parallel_fold());
+        in_parallel_fold(|| {
+            assert!(inside_parallel_fold());
+            in_parallel_fold(|| assert!(inside_parallel_fold()));
+            assert!(inside_parallel_fold());
+        });
+        assert!(!inside_parallel_fold());
+
+        let panicked = std::panic::catch_unwind(|| in_parallel_fold(|| assert!(false_value())));
+        assert!(panicked.is_err());
+        assert!(!inside_parallel_fold());
+    }
+
+    fn false_value() -> bool {
+        std::hint::black_box(false)
+    }
+}

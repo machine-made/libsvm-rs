@@ -1012,4 +1012,26 @@ mod tests {
         assert!(sigma.is_finite());
         assert!(sigma > 0.0);
     }
+
+    /// A linear model with one support vector at 1 and no offset: the decision value is the row.
+    #[test]
+    fn density_marks_need_five_values_on_each_side() {
+        let model = crate::io::load_model_from_reader(
+            &b"svm_type one_class\nkernel_type linear\nnr_class 2\ntotal_sv 1\nrho 0\nSV\n1 1:1\n"
+                [..],
+        )
+        .unwrap();
+        for (negative, positive, expected) in [(5, 5, true), (4, 6, false), (6, 4, false)] {
+            let instances: Vec<_> = (-negative..positive)
+                .map(|value| {
+                    vec![SvmNode {
+                        index: 1,
+                        value: f64::from(value) + 0.5,
+                    }]
+                })
+                .collect();
+            let marks = one_class_density_marks(&instances, &model).unwrap();
+            assert_eq!(marks.is_some(), expected, "{negative} and {positive}");
+        }
+    }
 }

@@ -421,3 +421,49 @@ fn rows_before_a_late_error_are_written() {
     assert!(stderr.contains("invalid value at line 2"), "{stderr}");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "1 1:-1 \n");
 }
+
+fn scale(dir: &Path, args: &[&str]) -> (String, String) {
+    let output = Command::new(bin_path())
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+/// The parameters skip features 2 and 4, and name feature 5, which the data does not have.
+/// The expected text comes from C `svm-scale`.
+#[test]
+fn restore_warns_about_each_unknown_feature_as_c_does() {
+    let dir = unique_tmp_dir("svm-scale-unknown");
+    fs::write(dir.join("params"), "x\n-1 1\n1 0 4\n3 0 2\n5 0 1\n").unwrap();
+    fs::write(dir.join("data"), "1 1:4 2:5 3:2 4:2\n2 1:2 2:3\n").unwrap();
+    let (stdout, stderr) = scale(&dir, &["-r", "params", "data"]);
+    assert_eq!(stdout, "1 1:1 3:1 5:-1 \n2 3:-1 5:-1 \n");
+    assert_eq!(
+        stderr,
+        "WARNING: feature index 2 appeared in file data was not seen in the scaling factor file params. The feature is scaled to 0.\n\
+         WARNING: feature index 4 appeared in file data was not seen in the scaling factor file params. The feature is scaled to 0.\n"
+    );
+}
+
+/// The expected text comes from C `svm-scale`.
+#[test]
+fn more_nonzeros_give_the_counts_of_c() {
+    let dir = unique_tmp_dir("svm-scale-nonzeros");
+    fs::write(dir.join("data"), "1 1:1\n2 2:1\n3 1:3 2:4\n").unwrap();
+    let (stdout, stderr) = scale(&dir, &["data"]);
+    assert_eq!(stdout, "1 1:-0.333333 2:-1 \n2 1:-1 2:-0.5 \n3 1:1 2:1 \n");
+    assert_eq!(
+        stderr,
+        "WARNING: original #nonzeros 4\n       > new      #nonzeros 6\n\
+         If feature values are non-negative and sparse, use -l 0 rather than the default -l -1\n"
+    );
+    let (stdout, stderr) = scale(&dir, &["-l", "0", "data"]);
+    assert_eq!(stdout, "1 1:0.333333 \n2 2:0.25 \n3 1:1 2:1 \n");
+    assert_eq!(stderr, "");
+}
