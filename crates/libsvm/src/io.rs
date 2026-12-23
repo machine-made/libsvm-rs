@@ -594,6 +594,8 @@ pub fn save_model_to_writer(mut w: impl Write, model: &SvmModel) -> Result<(), S
         writeln!(w)?;
     }
 
+    // Dropping a `BufWriter` discards its last write error, such as a full disk.
+    w.flush()?;
     Ok(())
 }
 
@@ -1347,6 +1349,34 @@ mod tests {
         assert_eq!(format!("{}", fmt_8g(19_999_999.6)), "20000000");
         assert_eq!(format_g(1000.0), "1000");
         assert_eq!(format_17g(1000.5), "1000.5");
+    }
+
+    #[test]
+    fn save_model_reports_a_failed_last_write() {
+        struct FullDisk;
+        impl Write for FullDisk {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::Other.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        // The whole model fits in the buffer, so only the last write can fail.
+        let model = load_model(&data_dir().join("heart_scale.model")).unwrap();
+        let writer = std::io::BufWriter::with_capacity(1 << 20, FullDisk);
+        let result = save_model_to_writer(writer, &model);
+        assert!(matches!(result, Err(SvmError::Io(_))), "{result:?}");
+
+        #[cfg(target_os = "linux")]
+        {
+            let mut small = model;
+            small.sv.truncate(1);
+            small.sv_coef[0].truncate(1);
+            let result = save_model(Path::new("/dev/full"), &small);
+            assert!(matches!(result, Err(SvmError::Io(_))), "{result:?}");
+        }
     }
 
     #[test]

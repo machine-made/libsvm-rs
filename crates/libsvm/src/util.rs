@@ -163,7 +163,8 @@ pub(crate) fn c_rand() -> usize {
 /// Uses the platform-scoped libc `rand()` replica so public k-fold CV consumes
 /// the same shuffle source as LIBSVM's `svm_cross_validation`.
 pub(crate) fn shuffle_range(index: &mut [usize], start: usize, len: usize) {
-    if len <= 1 {
+    // One member still draws a random value, like `rand() % 1` in C.
+    if len == 0 {
         return;
     }
     let end = start + len;
@@ -193,6 +194,90 @@ pub fn parse_feature_index(idx_str: &str, max_feature_index: i32) -> Result<i32,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cross_validation_single_member_class_draws_one_random_number() {
+        // Run alone so other tests cannot consume the process-wide random stream.
+        const CHILD: &str = "LIBSVM_SINGLE_MEMBER_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "util::tests::cross_validation_single_member_class_draws_one_random_number",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        // Class 7 has one member. The rows of a class are neighbours.
+        let labels = vec![7.0, 2.0, 2.0, 2.0, 2.0, -3.0, -3.0, -3.0, -3.0];
+        let classes = [(0, 1), (1, 4), (5, 4)];
+        let problem = crate::SvmProblem {
+            instances: (0..9)
+                .map(|i| {
+                    vec![crate::SvmNode {
+                        index: 1,
+                        value: f64::from(i),
+                    }]
+                })
+                .collect(),
+            labels,
+        };
+        let param = crate::SvmParameter {
+            kernel_type: crate::KernelType::Linear,
+            ..Default::default()
+        };
+
+        // Independent copy of the C shuffle, including rand() % 1.
+        let mut rng = GlibcRandState::seeded(1);
+        let mut index: Vec<usize> = (0..9).collect();
+        for (start, len) in classes {
+            for i in 0..len {
+                let j = i + rng.next() % (len - i);
+                index.swap(start + i, start + j);
+            }
+        }
+        let mut expected = [0.0; 9];
+        for fold in 0..3 {
+            let mut test = Vec::new();
+            let mut training = Vec::new();
+            for part in 0..3 {
+                for (start, len) in classes {
+                    let rows = &index[start + part * len / 3..start + (part + 1) * len / 3];
+                    if part == fold {
+                        test.extend_from_slice(rows);
+                    } else {
+                        training.extend_from_slice(rows);
+                    }
+                }
+            }
+            let subproblem = crate::SvmProblem {
+                labels: training.iter().map(|&i| problem.labels[i]).collect(),
+                instances: training
+                    .iter()
+                    .map(|&i| problem.instances[i].clone())
+                    .collect(),
+            };
+            let model = crate::train::svm_train(&subproblem, &param);
+            for i in test {
+                expected[i] = crate::predict::predict(&model, &problem.instances[i]);
+            }
+        }
+
+        let actual = crate::cross_validation::svm_cross_validation(&problem, &param, 3);
+        assert_eq!(actual, expected);
+        assert_eq!(c_rand(), rng.next(), "random stream differs from C");
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and in `svm-predict`. Models that an earlier version saved are correct: only
   the predictions change. Decision values and `predict_probability` do not
   change.
+- Stratified cross-validation now makes the same folds as the C LIBSVM when a
+  class has exactly one row. Earlier versions drew one random number too few for
+  such a class, so the accuracy could differ from C. Results without such a
+  class do not change.
+- `save_model` and `save_model_to_writer` now return an error when the last
+  write fails, for example on a full disk. Earlier versions returned success and
+  left an incomplete model file.
 
 ## [0.9.3] - 2026-12-22
 
