@@ -323,6 +323,32 @@ fn closed_standard_output_keeps_the_predictions() {
     );
 }
 
+#[test]
+fn unused_probability_support_gives_a_notice_unless_quiet() {
+    let dir = unique_tmp_dir("svm-predict-notice");
+    let model = "svm_type c_svc\nkernel_type linear\nnr_class 2\ntotal_sv 2\nrho 0\nlabel 1 -1\n\
+                 probA -1\nprobB 0\nnr_sv 1 1\nSV\n0.5 1:1 \n-0.5 1:-1 \n";
+    fs::write(dir.join("model"), model).unwrap();
+    fs::write(dir.join("data"), "1 1:1\n-1 1:-1\n").unwrap();
+    for (flags, expected) in [
+        (
+            &[][..],
+            "Model supports probability estimates, but disabled in prediction.\n\
+             Accuracy = 100% (2/2) (classification)\n",
+        ),
+        (&["-q"][..], ""),
+    ] {
+        let output = Command::new(bin_path())
+            .args(flags)
+            .args(["data", "model", "predictions"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn closed_standard_error_keeps_the_exit_status() {

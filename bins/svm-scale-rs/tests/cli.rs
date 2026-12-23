@@ -390,7 +390,92 @@ fn closed_output_pipe_does_not_panic() {
         .stdout(closed_pipe())
         .output()
         .unwrap();
+    assert!(!output.status.success());
     assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
+}
+
+/// The tool reads the data file three times. Each read gets its own pipe, so that
+/// only the last one sees the damaged row.
+#[cfg(unix)]
+#[test]
+fn rows_before_a_late_error_are_written() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = unique_tmp_dir("svm-scale-late");
+    let pipes = [dir.join("data"), dir.join("second"), dir.join("third")];
+    for pipe in &pipes {
+        assert!(Command::new("mkfifo").arg(pipe).status().unwrap().success());
+    }
+    let child = Command::new(bin_path())
+        .arg(&pipes[0])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    for (read, text) in ["1 1:1\n2 1:3\n", "1 1:1\n2 1:3\n", "1 1:1\n2 1:x\n"]
+        .into_iter()
+        .enumerate()
+    {
+        // Opening waits for the tool, so the next pipe takes the name while this one is read.
+        let mut writer = fs::OpenOptions::new().write(true).open(&pipes[0]).unwrap();
+        if let Some(next) = pipes.get(read + 1) {
+            fs::rename(next, &pipes[0]).unwrap();
+        }
+        writer.write_all(text.as_bytes()).unwrap();
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("invalid value at line 2"), "{stderr}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "1 1:-1 \n");
+    // Tools that copy the source tree stumble over a named pipe.
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn scale(dir: &Path, args: &[&str]) -> (String, String) {
+    let output = Command::new(bin_path())
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+/// The parameters skip features 2 and 4, and name feature 5, which the data does not have.
+/// The expected text comes from C `svm-scale`.
+#[test]
+fn restore_warns_about_each_unknown_feature_as_c_does() {
+    let dir = unique_tmp_dir("svm-scale-unknown");
+    fs::write(dir.join("params"), "x\n-1 1\n1 0 4\n3 0 2\n5 0 1\n").unwrap();
+    fs::write(dir.join("data"), "1 1:4 2:5 3:2 4:2\n2 1:2 2:3\n").unwrap();
+    let (stdout, stderr) = scale(&dir, &["-r", "params", "data"]);
+    assert_eq!(stdout, "1 1:1 3:1 5:-1 \n2 3:-1 5:-1 \n");
+    assert_eq!(
+        stderr,
+        "WARNING: feature index 2 appeared in file data was not seen in the scaling factor file params. The feature is scaled to 0.\n\
+         WARNING: feature index 4 appeared in file data was not seen in the scaling factor file params. The feature is scaled to 0.\n"
+    );
+}
+
+/// The expected text comes from C `svm-scale`.
+#[test]
+fn more_nonzeros_give_the_counts_of_c() {
+    let dir = unique_tmp_dir("svm-scale-nonzeros");
+    fs::write(dir.join("data"), "1 1:1\n2 2:1\n3 1:3 2:4\n").unwrap();
+    let (stdout, stderr) = scale(&dir, &["data"]);
+    assert_eq!(stdout, "1 1:-0.333333 2:-1 \n2 1:-1 2:-0.5 \n3 1:1 2:1 \n");
+    assert_eq!(
+        stderr,
+        "WARNING: original #nonzeros 4\n       > new      #nonzeros 6\n\
+         If feature values are non-negative and sparse, use -l 0 rather than the default -l -1\n"
+    );
+    let (stdout, stderr) = scale(&dir, &["-l", "0", "data"]);
+    assert_eq!(stdout, "1 1:0.333333 \n2 2:0.25 \n3 1:1 2:1 \n");
+    assert_eq!(stderr, "");
 }
 
 /// The restore file does not name feature 2, which gives a warning.

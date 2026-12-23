@@ -345,7 +345,8 @@ pub(crate) fn check_sample_serial(first: &SvmNode, upper: usize) -> Result<(), S
 /// # Errors
 ///
 /// Returns [`crate::error::SvmError::InvalidParameter`] when the problem and
-/// parameters do not match.
+/// parameters do not match. A one-class problem can have any number of labels,
+/// because one-class training ignores them.
 ///
 /// # Example
 ///
@@ -374,7 +375,9 @@ pub fn check_parameter(
     // Run the data-independent checks first
     param.validate()?;
 
-    if problem.labels.len() != problem.instances.len() {
+    // One-class training ignores the labels, so their number does not matter.
+    let uses_labels = param.svm_type != SvmType::OneClass;
+    if uses_labels && problem.labels.len() != problem.instances.len() {
         return Err(SvmError::InvalidParameter(format!(
             "labels length ({}) does not match instance length ({})",
             problem.labels.len(),
@@ -382,22 +385,26 @@ pub fn check_parameter(
         )));
     }
 
-    if problem.labels.len() as u128 > (1u128 << 53) {
+    if problem.instances.len() as u128 > (1u128 << 53) {
         return Err(SvmError::InvalidParameter(
             "row count exceeds 2^53; train on fewer rows".into(),
         ));
     }
 
-    if problem.labels.is_empty() {
+    if problem.instances.is_empty() {
         return Err(SvmError::InvalidParameter(
             "problem has no instances".into(),
         ));
     }
 
     let is_classification = matches!(param.svm_type, SvmType::CSvc | SvmType::NuSvc);
-    for (row, (&label, instance)) in (1usize..).zip(problem.labels.iter().zip(&problem.instances)) {
-        // One-class training ignores the labels.
-        if param.svm_type != SvmType::OneClass && !label.is_finite() {
+    let checked_labels = if uses_labels {
+        problem.labels.as_slice()
+    } else {
+        &[]
+    };
+    for (row, &label) in (1usize..).zip(checked_labels) {
+        if !label.is_finite() {
             return Err(SvmError::InvalidParameter(format!(
                 "label of row {row} must be finite, got {label}"
             )));
@@ -408,6 +415,8 @@ pub fn check_parameter(
                 "class label {label} of row {row} does not fit in an i32"
             )));
         }
+    }
+    for (row, instance) in (1usize..).zip(&problem.instances) {
         if let Some(node) = instance.iter().find(|node| !node.value.is_finite()) {
             return Err(SvmError::InvalidParameter(format!(
                 "feature {} of row {row} must be finite, got {}",

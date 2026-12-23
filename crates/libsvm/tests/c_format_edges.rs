@@ -196,6 +196,59 @@ fn one_class_training_accepts_any_number_of_labels() {
     assert!(expected.has_probability_model());
     for labels in [vec![], vec![1.0; 3], vec![1.0; 30]] {
         rows.labels = labels;
+        check_parameter(&rows, &param).unwrap();
         assert_eq!(svm_train(&rows, &param), expected);
+    }
+
+    rows.labels.clear();
+    rows.instances.push(vec![SvmNode {
+        index: 1,
+        value: f64::NAN,
+    }]);
+    let error = check_parameter(&rows, &param).unwrap_err().to_string();
+    assert!(error.contains("feature 1 of row 21"), "{error}");
+    rows.instances.clear();
+    let error = check_parameter(&rows, &param).unwrap_err().to_string();
+    assert!(error.contains("no instances"), "{error}");
+}
+
+#[test]
+fn three_class_model_survives_save_and_load() {
+    let problem = problem("1 1:1\n1 1:2\n2 1:4\n2 1:5\n3 1:8\n3 1:9\n");
+    let model = svm_train(&problem, &linear(SvmType::CSvc));
+    assert_eq!(model.sv_coef.len(), 2);
+    let mut text = Vec::new();
+    save_model_to_writer(&mut text, &model).unwrap();
+    let loaded = load_model_from_reader(&text[..]).unwrap();
+    assert_eq!(loaded.sv_coef, model.sv_coef);
+    for (row, label) in problem.instances.iter().zip(&problem.labels) {
+        assert_eq!(predict(&loaded, row).to_bits(), label.to_bits());
+    }
+}
+
+#[test]
+fn class_weights_matter_for_c_svc_only() {
+    let weight = vec![(1, f64::NAN)];
+    let with = |svm_type| SvmParameter {
+        weight: weight.clone(),
+        ..linear(svm_type)
+    };
+    let error = with(SvmType::CSvc).validate().unwrap_err().to_string();
+    assert!(error.contains("weight of class 1"), "{error}");
+    with(SvmType::NuSvc).validate().unwrap();
+}
+
+#[test]
+fn classifier_probability_needs_both_sigmoid_values() {
+    let mut model = svm_train(&problem("1 1:1\n-1 1:-1\n"), &linear(SvmType::CSvc));
+    for (prob_a, prob_b, expected) in [
+        (vec![], vec![], false),
+        (vec![1.0], vec![], false),
+        (vec![], vec![1.0], false),
+        (vec![1.0], vec![1.0], true),
+    ] {
+        model.prob_a = prob_a;
+        model.prob_b = prob_b;
+        assert_eq!(model.has_probability_model(), expected);
     }
 }

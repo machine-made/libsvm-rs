@@ -51,36 +51,31 @@ fn parse_flag_arg<'a>(args: &'a [String], i: &mut usize) -> &'a str {
     value.as_str()
 }
 
-fn parse_feature_index_or_exit(idx_str: &str) -> i32 {
-    let index = idx_str.parse::<i32>().unwrap_or_else(|_| {
-        complain(format_args!("invalid feature index: {idx_str}\n"));
-        process::exit(1);
-    });
+fn stop(why: &str) -> ! {
+    complain(format_args!("{why}\n"));
+    process::exit(1);
+}
+
+fn parse_feature_index(idx_str: &str) -> Result<i32, String> {
+    let index = idx_str
+        .parse::<i32>()
+        .map_err(|_| format!("invalid feature index: {idx_str}"))?;
     if index <= 0 {
-        complain(format_args!(
-            "feature index {index} out of valid range [1, {MAX_FEATURE_INDEX}]\n"
+        return Err(format!(
+            "feature index {index} out of valid range [1, {MAX_FEATURE_INDEX}]"
         ));
-        process::exit(1);
     }
     if index > MAX_FEATURE_INDEX {
-        complain(format_args!(
-            "feature index {index} exceeds limit ({MAX_FEATURE_INDEX})\n"
+        return Err(format!(
+            "feature index {index} exceeds limit ({MAX_FEATURE_INDEX})"
         ));
-        process::exit(1);
     }
-    index
+    Ok(index)
 }
 
 fn open_file_or_exit(filename: &str) -> File {
     File::open(filename).unwrap_or_else(|e| {
         complain(format_args!("can't open file {filename}: {e}\n"));
-        process::exit(1);
-    })
-}
-
-fn read_line_or_exit(line: io::Result<String>, filename: &str) -> String {
-    line.unwrap_or_else(|e| {
-        complain(format_args!("can't read file {filename}: {e}\n"));
         process::exit(1);
     })
 }
@@ -103,39 +98,39 @@ fn print_or_exit(result: io::Result<()>) {
     }
 }
 
-/// Parses `label index:value ...`, or exits and names the line.
+/// Parses `label index:value ...`. The error names the line.
 ///
 /// A line that cannot be read in full must not reach the output: a dropped label
 /// or a value replaced by zero gives scaled data that looks correct.
-fn parse_line_or_exit(line: &str, line_num: usize, filename: &str) -> (f64, Vec<(i32, f64)>) {
+fn parse_line(
+    line: io::Result<String>,
+    line_num: usize,
+    filename: &str,
+) -> Result<(f64, Vec<(i32, f64)>), String> {
+    let line = line.map_err(|e| format!("can't read file {filename}: {e}"))?;
     let mut parts = line.split_whitespace();
     let Some(target) = parts.next().and_then(|label| label.parse::<f64>().ok()) else {
-        complain(format_args!(
-            "ERROR: failed to read labels: line {line_num} of {filename}\n"
+        return Err(format!(
+            "ERROR: failed to read labels: line {line_num} of {filename}"
         ));
-        process::exit(1);
     };
     let features = parts
         .map(|token| {
             let Some((index, value)) = token.split_once(':') else {
-                complain(format_args!(
-                    "expected index:value at line {line_num} of {filename}, got: {token}\n"
+                return Err(format!(
+                    "expected index:value at line {line_num} of {filename}, got: {token}"
                 ));
-                process::exit(1);
             };
-            let index = parse_feature_index_or_exit(index);
+            let index = parse_feature_index(index)?;
             match value.parse::<f64>() {
-                Ok(value) if value.is_finite() => (index, value),
-                _ => {
-                    complain(format_args!(
-                        "invalid value at line {line_num} of {filename}: {token}\n"
-                    ));
-                    process::exit(1);
-                }
+                Ok(value) if value.is_finite() => Ok((index, value)),
+                _ => Err(format!(
+                    "invalid value at line {line_num} of {filename}: {token}"
+                )),
             }
         })
-        .collect();
-    (target, features)
+        .collect::<Result<_, _>>()?;
+    Ok((target, features))
 }
 
 /// Parses one row of a scaling parameter file, or exits.
@@ -297,7 +292,7 @@ fn main() {
         for line in lines.map_while(Result::ok) {
             let parts: Vec<&str> = line.split_whitespace().collect();
             if let Some(idx_str) = parts.first() {
-                let idx = parse_feature_index_or_exit(idx_str);
+                let idx = parse_feature_index(idx_str).unwrap_or_else(|why| stop(&why));
                 max_index = max_index.max(idx);
             }
         }
@@ -307,8 +302,8 @@ fn main() {
     let f = open_file_or_exit(data_filename);
     let reader = BufReader::new(f);
     for (line_num, line) in (1..).zip(reader.lines()) {
-        let line = read_line_or_exit(line, data_filename);
-        let (_, features) = parse_line_or_exit(&line, line_num, data_filename);
+        let (_, features) =
+            parse_line(line, line_num, data_filename).unwrap_or_else(|why| stop(&why));
         for (idx, _) in features {
             max_index = max_index.max(idx);
             num_nonzeros += 1;
@@ -325,8 +320,8 @@ fn main() {
     let f = open_file_or_exit(data_filename);
     let reader = BufReader::new(f);
     for (line_num, line) in (1..).zip(reader.lines()) {
-        let line = read_line_or_exit(line, data_filename);
-        let (target, features) = parse_line_or_exit(&line, line_num, data_filename);
+        let (target, features) =
+            parse_line(line, line_num, data_filename).unwrap_or_else(|why| stop(&why));
         y_max = y_max.max(target);
         y_min = y_min.min(target);
 
@@ -382,7 +377,7 @@ fn main() {
                 .trim()
                 .split_once(char::is_whitespace)
                 .unwrap_or((line, ""));
-            let idx = parse_feature_index_or_exit(idx_str);
+            let idx = parse_feature_index(idx_str).unwrap_or_else(|why| stop(&why));
             let [fmin, fmax] = parse_restore_row_or_exit(Some(bounds), rfile);
 
             // Warn about features not seen in restore file
@@ -462,8 +457,12 @@ fn main() {
     let f = open_file_or_exit(data_filename);
     let reader = BufReader::new(f);
     for (line_num, line) in (1..).zip(reader.lines()) {
-        let line = read_line_or_exit(line, data_filename);
-        let (mut target, features) = parse_line_or_exit(&line, line_num, data_filename);
+        let (mut target, features) =
+            parse_line(line, line_num, data_filename).unwrap_or_else(|why| {
+                // `process::exit` does not flush the writer, and C keeps the rows it printed.
+                print_or_exit(out.flush());
+                stop(&why)
+            });
 
         if y_scaling {
             #[expect(

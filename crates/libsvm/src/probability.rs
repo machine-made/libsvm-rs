@@ -553,7 +553,8 @@ pub fn predict_one_class_probability(prob_density_marks: &[f64], dec_value: f64)
 /// Matches LIBSVM's `svm_one_class_probability`.
 /// # Panics
 ///
-/// Panics if row lengths differ, mark arithmetic overflows, or prediction rejects the model.
+/// Panics if mark arithmetic overflows or prediction rejects the model.
+/// The labels are not read, so their number does not matter.
 ///
 /// # Example
 ///
@@ -569,24 +570,12 @@ pub fn predict_one_class_probability(prob_density_marks: &[f64], dec_value: f64)
 /// ```
 #[must_use]
 pub fn svm_one_class_probability(prob: &SvmProblem, model: &SvmModel) -> Option<Vec<f64>> {
-    let marks = try_one_class_probability(prob, model);
+    let marks = one_class_density_marks(&prob.instances, model);
     #[expect(
         clippy::expect_used,
-        reason = "try_one_class_probability checks row lengths and density mark indices"
+        reason = "one_class_density_marks checks the density mark indices"
     )]
-    marks.expect(
-        "one-class probability requires consistent row lengths and representable mark indices; pass one label per instance",
-    )
-}
-
-fn try_one_class_probability(
-    prob: &SvmProblem,
-    model: &SvmModel,
-) -> Result<Option<Vec<f64>>, &'static str> {
-    if prob.labels.len() != prob.instances.len() {
-        return Err("inconsistent row lengths; pass one label per instance");
-    }
-    one_class_density_marks(&prob.instances, model)
+    marks.expect("one-class probability requires representable mark indices")
 }
 
 /// Density marks from the rows alone. `Ok(None)` means too few rows.
@@ -789,13 +778,20 @@ mod tests {
     }
 
     #[test]
-    fn try_one_class_probability_rejects_inconsistent_rows() {
-        let problem = SvmProblem {
-            labels: vec![1.0],
-            instances: Vec::new(),
+    fn one_class_probability_ignores_the_number_of_labels() {
+        let mut problem = crate::io::load_problem(&data_dir().join("heart_scale")).unwrap();
+        let param = SvmParameter {
+            svm_type: crate::types::SvmType::OneClass,
+            gamma: 0.1,
+            ..SvmParameter::default()
         };
-        let model = crate::io::load_model(&data_dir().join("heart_scale.model")).unwrap();
-        assert!(try_one_class_probability(&problem, &model).is_err());
+        let model = crate::train::svm_train(&problem, &param);
+        let expected = svm_one_class_probability(&problem, &model);
+        assert!(expected.is_some());
+        for labels in [vec![], vec![1.0; 3], vec![1.0; 300]] {
+            problem.labels = labels;
+            assert_eq!(svm_one_class_probability(&problem, &model), expected);
+        }
     }
 
     #[test]
@@ -1015,5 +1011,27 @@ mod tests {
         let sigma = svm_svr_probability(&prob, &param);
         assert!(sigma.is_finite());
         assert!(sigma > 0.0);
+    }
+
+    /// A linear model with one support vector at 1 and no offset: the decision value is the row.
+    #[test]
+    fn density_marks_need_five_values_on_each_side() {
+        let model = crate::io::load_model_from_reader(
+            &b"svm_type one_class\nkernel_type linear\nnr_class 2\ntotal_sv 1\nrho 0\nSV\n1 1:1\n"
+                [..],
+        )
+        .unwrap();
+        for (negative, positive, expected) in [(5, 5, true), (4, 6, false), (6, 4, false)] {
+            let instances: Vec<_> = (-negative..positive)
+                .map(|value| {
+                    vec![SvmNode {
+                        index: 1,
+                        value: f64::from(value) + 0.5,
+                    }]
+                })
+                .collect();
+            let marks = one_class_density_marks(&instances, &model).unwrap();
+            assert_eq!(marks.is_some(), expected, "{negative} and {positive}");
+        }
     }
 }
