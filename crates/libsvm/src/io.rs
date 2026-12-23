@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! I/O routines for LIBSVM problem and model files.
 //!
 //! The file formats match the original LIBSVM text formats for cross-tool

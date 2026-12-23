@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! SVM training pipeline.
 //!
 //! Provides `svm_train` which produces an `SvmModel` from an `SvmProblem`

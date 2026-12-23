@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Train, save, load, and predict with a persisted model.
 //!
 //! Run:
@@ -5,6 +6,7 @@
 //! ```sh
 //! cargo run -p libsvm-rs --example model_persistence
 //! ```
+#![expect(clippy::print_stdout, reason = "An example prints its result")]
 #![expect(clippy::expect_used, reason = "An example stops when a load fails")]
 #![expect(
     clippy::indexing_slicing,

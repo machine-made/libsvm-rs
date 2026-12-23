@@ -1,25 +1,40 @@
+[tools]
+cargo-deny = "0.22.3"
+cargo-nextest = "0.9.154"
+
 [tasks.check]
-description = "Run the native CI lint, test, reference, and quick parity checks"
-env = { RUSTFLAGS = "-D warnings", RAYON_NUM_THREADS = "2", CARGO_BUILD_JOBS = "2", OMP_NUM_THREADS = "2", CXX = "g++ -march=x86-64 -ffp-contract=off" }
+description = "Run the lint, test, reference and quick parity checks, on GitHub and on your machine"
+env = { CARGO_BUILD_WARNINGS = "deny", RAYON_NUM_THREADS = "2", CARGO_BUILD_JOBS = "2", OMP_NUM_THREADS = "2" }
+shell = "bash -c"
 run = '''
 set -euo pipefail
+# The C reference must not fuse multiply-adds, because that rounds differently.
+export CXX="g++ -ffp-contract=off"
+if [ "$(uname -m)" = x86_64 ]; then CXX="$CXX -march=x86-64"; fi
 python3 scripts/check_rules.py .
+cargo tree --locked --all-features >/dev/null
+cargo deny --locked check
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo clippy --locked --all-targets --features rayon -- -D warnings
+cargo clippy --locked --all-targets --no-default-features -- -D warnings
 make -C vendor/libsvm
 cargo build --locked --all-targets --all-features
-cargo test --locked --all-features --verbose
-cargo test --locked --features rayon
-cargo test --locked --no-default-features
+cargo nextest run --locked --all-features
+cargo nextest run --locked --features rayon
+cargo nextest run --locked --no-default-features
+# nextest does not run the examples in the documentation.
+cargo test --doc --locked --all-features
+cargo test --doc --locked --features rayon
+cargo test --doc --locked --no-default-features
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features
-cargo deny --locked check
 python3 -m unittest discover -s scripts -p 'test_*.py'
 bash scripts/check_libsvm_reference_lock.sh
 cargo build --release --locked -p svm-train-rs -p svm-predict-rs -p svm-scale-rs
 bash scripts/compare_references.sh
 python3 scripts/compare_tool_bytes.py --cases 200
-cargo tree --locked --all-features >/dev/null
 mkdir -p .tmp
+rm -f .tmp/parity_quick.json
 DIFF_SCOPE=quick PARITY_REPORT=.tmp/parity_quick.json bash scripts/parity_ulp.sh 2>&1 | tee .tmp/parity_quick.log
 C=.tmp/reference_upstream/libsvm/svm-train
 test -x "$C" || exit 0

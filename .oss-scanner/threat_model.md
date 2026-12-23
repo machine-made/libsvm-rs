@@ -30,7 +30,7 @@ Training parameters set in code by the caller are trusted. A bad parameter that
   `crates/libsvm/tests/malicious_input.rs` with fixtures in
   `crates/libsvm/tests/malicious/` is the regression corpus for hostile files.
 - Fuzz targets are built in the image:
-  `cd crates/libsvm && cargo +nightly-2026-03-08 fuzz run parse_model` (or
+  `cd crates/libsvm && cargo +nightly-2026-12-22 fuzz run parse_model` (or
   `parse_problem`). Seed corpora are in `crates/libsvm/fuzz/corpus/`.
 - CLI: `target/debug/svm-predict-rs <test_file> <model_file> <output>`. Sample data
   and models are in `data/` (for example `data/heart_scale`, `data/heart_scale.model`).

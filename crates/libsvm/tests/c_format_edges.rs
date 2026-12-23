@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Edge cases of the text formats where earlier releases differed from C LIBSVM.
 #![expect(clippy::unwrap_used, reason = "Tests unwrap a known-valid result")]
 

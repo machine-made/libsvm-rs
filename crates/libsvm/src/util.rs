@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Shared internal utilities for libsvm-rs.
 
 #![cfg_attr(

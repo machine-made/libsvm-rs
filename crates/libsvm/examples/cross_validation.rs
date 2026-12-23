@@ -1,4 +1,6 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Simple grid search using 5-fold cross-validation.
+#![expect(clippy::print_stdout, reason = "An example prints its result")]
 #![expect(clippy::expect_used, reason = "An example stops when a load fails")]
 #![expect(
     clippy::cast_precision_loss,

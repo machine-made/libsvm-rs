@@ -12,12 +12,13 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  RUSTFLAGS: "-D warnings"
+  CARGO_BUILD_WARNINGS: deny
 
 jobs:
-  lint:
-    name: Lint
+  check:
+    name: Check
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -26,27 +27,35 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
-
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Installs the tools that mise.toml names.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
+      # The checked-in reports must not stand in for the reports of this run.
+      - run: rm -f reference/differential_report.md reference/diff_report.txt
+      - run: mise run check
+      - name: Save first 40 differences
+        if: failure()
+        run: |
+          test -f .tmp/parity_quick.log || exit 0
+          awk '/^FAIL / { print; if (++count == 40) exit }' .tmp/parity_quick.log > .tmp/parity_quick_diff.txt
+          # The suite stops the script before the comparison when one case fails, so
+          # keep the suite report too, when this run wrote one, and show the failing rows.
+          if [ -f reference/differential_report.md ]; then
+            cp reference/differential_report.md .tmp/differential_report.md
+            grep -n -i -E 'fail|differ' reference/differential_report.md | head -40 || true
+          fi
+      - name: Upload parity report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-      # The C-reference test in predict.rs returns early when vendor/libsvm/svm-predict is missing.
-      - name: Build C reference tools
-        run: make -C vendor/libsvm
-      - run: cargo test --locked --all-features --verbose
-      - run: cargo test --locked --features rayon
-      - run: cargo test --locked --no-default-features
-      # The parity comparator must not pass without a measurement; its own tests guard that.
-      - name: Test the parity comparator
-        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+          name: check-differences
+          include-hidden-files: true
+          path: |
+            reference/diff_report.txt
+            .tmp/parity_quick.json
+            .tmp/parity_quick.log
+            .tmp/parity_quick_diff.txt
+            .tmp/differential_report.md
+          if-no-files-found: ignore
 
   build-matrix:
     name: Build (${{ matrix.os }} / ${{ matrix.rust }})
@@ -68,82 +77,6 @@ jobs:
       - run: cargo +${{ matrix.rust }} build --locked --all-targets --all-features
       - run: cargo +${{ matrix.rust }} test --locked --all-features
 
-  reference:
-    name: Reference Comparison
-    runs-on: ubuntu-latest
-    needs: test
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-      - name: Validate LIBSVM reference lock
-        run: bash scripts/check_libsvm_reference_lock.sh
-      - name: Build CLI tools
-        run: cargo build --release --locked -p svm-train-rs -p svm-predict-rs
-      - name: Run reference comparisons
-        run: bash scripts/compare_references.sh
-      - name: Upload comparison report
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: reference-diff
-          path: reference/diff_report.txt
-
-  parity:
-    name: Parity (quick)
-    runs-on: ubuntu-latest
-    needs: test
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-      - name: Run quick parity
-        shell: bash
-        env:
-          # The runner's g++ targets x86-64-v3 and fuses multiply-adds, which rounds
-          # differently from the plain x86-64 build behind the committed parity numbers.
-          CXX: g++ -march=x86-64 -ffp-contract=off
-        run: |
-          mkdir -p .tmp
-          # The checked-in report must not stand in for the report of this run.
-          rm -f reference/differential_report.md
-          DIFF_SCOPE=quick PARITY_REPORT=.tmp/parity_quick.json bash scripts/parity_ulp.sh 2>&1 | tee .tmp/parity_quick.log
-      - name: Check that the C reference has no fused multiply-add
-        if: always()
-        shell: bash
-        run: |
-          C=.tmp/reference_upstream/libsvm/svm-train
-          test -x "$C" || exit 0
-          count="$(objdump -d "$C" | grep -c -E 'vfmadd|vfnmadd|vfmsub|vfnmsub' || true)"
-          echo "fused multiply-add instructions in the C reference: ${count}"
-          test "${count}" = 0
-      - name: Save first 40 differences
-        if: failure()
-        run: |
-          awk '/^FAIL / { print; if (++count == 40) exit }' .tmp/parity_quick.log > .tmp/parity_quick_diff.txt
-          # The suite stops the script before the comparison when one case fails, so
-          # keep the suite report too, when this run wrote one, and show the failing rows.
-          if [ -f reference/differential_report.md ]; then
-            cp reference/differential_report.md .tmp/differential_report.md
-            grep -n -i -E 'fail|differ' reference/differential_report.md | head -40 || true
-          fi
-      - name: Upload parity report
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: parity-quick-diff
-          include-hidden-files: true
-          path: |
-            .tmp/parity_quick.json
-            .tmp/parity_quick.log
-            .tmp/parity_quick_diff.txt
-            .tmp/differential_report.md
-          if-no-files-found: ignore
   mutants:
     name: Mutation Testing
     runs-on: ubuntu-latest
@@ -229,9 +162,9 @@ jobs:
         with:
           persist-credentials: false
       # cargo-fuzz needs nightly; select it explicitly despite rust-toolchain.toml.
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # nightly-2026-03-08
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # nightly-2026-12-22
         with:
-          toolchain: nightly-2026-03-08
+          toolchain: nightly-2026-12-22
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           key: fuzz
@@ -239,13 +172,13 @@ jobs:
         run: cargo install cargo-fuzz --locked
       - name: Run fuzz target parse_model (60s)
         env:
-          RUSTUP_TOOLCHAIN: nightly-2026-03-08
+          RUSTUP_TOOLCHAIN: nightly-2026-12-22
         run: |
           cd crates/libsvm/fuzz
           cargo fuzz run parse_model -- -max_total_time=60
       - name: Run fuzz target parse_problem (60s)
         env:
-          RUSTUP_TOOLCHAIN: nightly-2026-03-08
+          RUSTUP_TOOLCHAIN: nightly-2026-12-22
         run: |
           cd crates/libsvm/fuzz
           cargo fuzz run parse_problem -- -max_total_time=60
@@ -271,36 +204,26 @@ jobs:
       - name: Install cargo-semver-checks
         run: cargo install cargo-semver-checks --locked
       - name: Run cargo-semver-checks
+        env:
+          # The baseline is our own last release, which can be younger than the waiting time
+          # in .cargo/config.toml.
+          CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE: allow
         run: cargo semver-checks check-release --all-features
 
   msrv:
-    name: MSRV (1.85.0)
+    name: MSRV (1.88.0)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # 1.85.0
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # 1.88.0
         with:
-          toolchain: 1.85.0
+          toolchain: 1.88.0
       # rust-toolchain.toml overrides the toolchain that the action sets as default.
-      - run: cargo +1.85.0 build --locked --all-features
-
-  supply-chain:
-    name: Supply chain policy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-      - name: Check lockfile drift
-        run: cargo tree --locked --all-features >/dev/null
-      - name: Install cargo-deny
-        run: cargo install cargo-deny --locked
-      - name: Run cargo-deny
-        run: cargo deny --locked --all-features check
+      - run: cargo +1.88.0 build --locked --all-features
+        env:
+          RUSTFLAGS: "-D warnings"
 
   coverage:
     name: Code coverage
@@ -346,7 +269,6 @@ jobs:
   wasm-integration:
     name: WASM Integration Benchmark
     runs-on: ubuntu-latest
-    needs: test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

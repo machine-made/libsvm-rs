@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Minimal self-contained binary classification example.
 //!
 //! Run:
@@ -5,6 +6,7 @@
 //! ```sh
 //! cargo run -p libsvm-rs --example minimal_classification
 //! ```
+#![expect(clippy::print_stdout, reason = "An example prints its result")]
 
 use libsvm_rs::predict::predict;
 use libsvm_rs::train::svm_train;

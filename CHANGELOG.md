@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added `Debug` for `Kernel`, `Cache`, `SvcQ`, `OneClassQ` and `SvrQ`
+- Changed the minimum Rust version from 1.85 to 1.88
+
 ## 0.10.0
 
 - Added the crate contract, which records input rules, errors, determinism, features, and parity limits; a thread test compares training, prediction, and cross-validation bits

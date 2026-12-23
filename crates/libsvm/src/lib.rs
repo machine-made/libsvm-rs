@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! # libsvm-rs
 //!
 //! `libsvm-rs` is a pure Rust reimplementation of

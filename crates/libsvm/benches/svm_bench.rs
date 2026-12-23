@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Time training and prediction on fixed LIBSVM problems.
 
 #![expect(clippy::expect_used, reason = "A benchmark loads a fixed dataset")]

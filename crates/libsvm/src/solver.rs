@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! SMO solver for the SVM dual problem.
 //!
 //! Implements the Fan et al. (JMLR 2005) algorithm with WSS3 working-set
@@ -135,6 +136,10 @@ pub enum SolverVariant {
 /// assert!(alpha.iter().all(|a| (a - 0.5).abs() < 1e-12));
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
+#[expect(
+    missing_debug_implementations,
+    reason = "No call returns a solver, so a caller has none to print"
+)]
 pub struct Solver<'a> {
     l: usize,
     active_size: usize,
@@ -746,29 +751,10 @@ impl<'a> Solver<'a> {
                     if g[j] >= gmaxp2 {
                         gmaxp2 = g[j];
                     }
-                    if grad_diff > 0.0 {
-                        if let (Some(ip), Some(q_ip)) = (ip, q_ip) {
-                            let quad_coef = qd[ip] + qd[j] - 2.0 * f64::from(q_ip[j]);
-                            let obj_diff = if quad_coef > 0.0 {
-                                -(grad_diff * grad_diff) / quad_coef
-                            } else {
-                                -(grad_diff * grad_diff) / TAU
-                            };
-                            if obj_diff <= obj_diff_min {
-                                gmin_idx = Some(j);
-                                obj_diff_min = obj_diff;
-                            }
-                        }
-                    }
-                }
-            } else if status[j] != AlphaStatus::UpperBound {
-                let grad_diff = gmaxn - g[j];
-                if -g[j] >= gmaxn2 {
-                    gmaxn2 = -g[j];
-                }
-                if grad_diff > 0.0 {
-                    if let (Some(in_), Some(q_in)) = (in_, q_in) {
-                        let quad_coef = qd[in_] + qd[j] - 2.0 * f64::from(q_in[j]);
+                    if grad_diff > 0.0
+                        && let (Some(ip), Some(q_ip)) = (ip, q_ip)
+                    {
+                        let quad_coef = qd[ip] + qd[j] - 2.0 * f64::from(q_ip[j]);
                         let obj_diff = if quad_coef > 0.0 {
                             -(grad_diff * grad_diff) / quad_coef
                         } else {
@@ -778,6 +764,25 @@ impl<'a> Solver<'a> {
                             gmin_idx = Some(j);
                             obj_diff_min = obj_diff;
                         }
+                    }
+                }
+            } else if status[j] != AlphaStatus::UpperBound {
+                let grad_diff = gmaxn - g[j];
+                if -g[j] >= gmaxn2 {
+                    gmaxn2 = -g[j];
+                }
+                if grad_diff > 0.0
+                    && let (Some(in_), Some(q_in)) = (in_, q_in)
+                {
+                    let quad_coef = qd[in_] + qd[j] - 2.0 * f64::from(q_in[j]);
+                    let obj_diff = if quad_coef > 0.0 {
+                        -(grad_diff * grad_diff) / quad_coef
+                    } else {
+                        -(grad_diff * grad_diff) / TAU
+                    };
+                    if obj_diff <= obj_diff_min {
+                        gmin_idx = Some(j);
+                        obj_diff_min = obj_diff;
                     }
                 }
             }
