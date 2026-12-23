@@ -24,6 +24,7 @@ fn saved_model_keeps_support_vector_values_with_trailing_zeros() -> Result<(), B
     save_model_to_writer(&mut saved, &model)?;
     let loaded = load_model_from_reader(saved.as_slice())?;
 
+    // Zero tolerance: these whole numbers fit in the 8 digits of the file, and a label is one too.
     assert_eq!(model.sv, loaded.sv);
     for x in &problem.instances {
         assert_eq!(

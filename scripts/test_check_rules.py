@@ -53,6 +53,10 @@ class Rules(unittest.TestCase):
     def test_tools_may_print(self) -> None:
         self.assertEqual(problems('println!("x");', "bins/tool/src/helper.rs"), [])
 
+    def test_a_library_next_to_a_tool_must_not_print(self) -> None:
+        found = problems('#![forbid(unsafe_code)]\nprintln!("x");', "bins/tool/src/lib.rs")
+        self.assertEqual(found, [PRINTS])
+
     def test_only_an_active_attribute_forbids_unsafe_code(self) -> None:
         self.assertEqual(problems("#![forbid(unsafe_code)]", "src/lib.rs"), [])
         for code in (

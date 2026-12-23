@@ -177,7 +177,7 @@ def main() -> int:
     for problem in [p for problems in failed for p in problems][: args.show]:
         print(problem)
     identical = sum(complete and not problems for problems, complete in results)
-    unfinished = sum(not complete for _, complete in results)
+    unfinished = sum(not complete and not problems for problems, complete in results)
     print(
         f"tool bytes: {identical} of {args.cases} cases identical, {len(failed)} different, "
         f"{unfinished} not compared in full because a solver ran past 5 seconds"

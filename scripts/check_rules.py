@@ -72,7 +72,8 @@ def check(root: Path, unsafe_boundary: str = "") -> list[str]:
         code = code_only(path.read_text(encoding="utf-8"))
         is_library = (
             "src" in rel.parts
-            and not {"bin", "bins"} & set(rel.parts)
+            and "bin" not in rel.parts
+            and ("bins" not in rel.parts or path.name == "lib.rs")
             and path.name != "main.rs"
             and "examples" not in rel.parts
             and "fuzz" not in rel.parts

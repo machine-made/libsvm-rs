@@ -786,11 +786,16 @@ mod tests {
             ..SvmParameter::default()
         };
         let model = crate::train::svm_train(&problem, &param);
-        let expected = svm_one_class_probability(&problem, &model);
+        // Zero tolerance: the labels must not change a single bit of the marks.
+        let bits = |problem: &SvmProblem| -> Option<Vec<u64>> {
+            let marks = svm_one_class_probability(problem, &model)?;
+            Some(marks.into_iter().map(f64::to_bits).collect())
+        };
+        let expected = bits(&problem);
         assert!(expected.is_some());
         for labels in [vec![], vec![1.0; 3], vec![1.0; 300]] {
             problem.labels = labels;
-            assert_eq!(svm_one_class_probability(&problem, &model), expected);
+            assert_eq!(bits(&problem), expected);
         }
     }
 
