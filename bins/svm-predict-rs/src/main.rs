@@ -18,6 +18,7 @@ use libsvm_rs::{
     LoadOptions, Message, SvmError, SvmModel, SvmProblem, SvmType, regression_metrics,
     set_message_handler, svm_check_probability_model,
 };
+use std::fmt;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
 use std::process;
@@ -33,15 +34,26 @@ fn load_problem(path: &str) -> Result<SvmProblem, SvmError> {
     load_problem_from_reader_with_options(reader, &LoadOptions::trusted_input())
 }
 
+/// Prints to standard output. C also ignores a failed write here. A closed pipe ends the
+/// C tool, but this tool continues, so that it still writes its result file.
+fn say(text: fmt::Arguments<'_>) {
+    let _ = io::stdout().write_fmt(text);
+}
+
+/// Prints to standard error, and ignores a failed write for the same reason.
+fn complain(text: fmt::Arguments<'_>) {
+    let _ = io::stderr().write_fmt(text);
+}
+
 fn exit_with_help() -> ! {
-    print!(
+    say(format_args!(
         "\
 Usage: svm-predict [options] test_file model_file output_file
 options:
 -b probability_estimates: whether to predict probability estimates, 0 or 1 (default 0); for one-class SVM only 0 is supported
 -q : quiet mode (no outputs)
 "
-    );
+    ));
     process::exit(1);
 }
 
@@ -56,7 +68,7 @@ fn parse_flag_arg<'a>(args: &'a [String], i: &mut usize) -> &'a str {
 
 fn write_or_exit(result: io::Result<()>, output_file: &str) {
     result.unwrap_or_else(|e| {
-        eprintln!("can't write output file {output_file}: {e}");
+        complain(format_args!("can't write output file {output_file}: {e}\n"));
         process::exit(1);
     });
 }
@@ -96,7 +108,7 @@ fn main() {
         let value = parse_flag_arg(&args, &mut i);
 
         if flag.len() < 2 {
-            eprintln!("Unknown option: {flag}");
+            complain(format_args!("Unknown option: {flag}\n"));
             exit_with_help();
         }
         match flag.as_bytes()[1] {
@@ -104,7 +116,7 @@ fn main() {
                 predict_prob = value.parse::<i32>().unwrap_or(0) != 0;
             }
             _ => {
-                eprintln!("Unknown option: {flag}");
+                complain(format_args!("Unknown option: {flag}\n"));
                 exit_with_help();
             }
         }
@@ -120,13 +132,13 @@ fn main() {
 
     // As in C, `-q` stops the messages of this tool and keeps those of the library.
     set_message_handler(Some(|message| match message {
-        Message::Progress(text) => print!("{text}"),
-        Message::Warning(text) => eprint!("{text}"),
+        Message::Progress(text) => say(format_args!("{text}")),
+        Message::Warning(text) => complain(format_args!("{text}")),
     }));
 
     // Load model
     let model = load_model(model_file).unwrap_or_else(|e| {
-        eprintln!("can't open model file {model_file}: {e}");
+        complain(format_args!("can't open model file {model_file}: {e}\n"));
         process::exit(1);
     });
 
@@ -134,22 +146,26 @@ fn main() {
     // terminal. When C writes both to one pipe, its buffer puts the notice last.
     if predict_prob {
         if !svm_check_probability_model(&model) {
-            eprintln!("Model does not support probability estimates");
+            complain(format_args!(
+                "Model does not support probability estimates\n"
+            ));
             process::exit(1);
         }
     } else if svm_check_probability_model(&model) && !quiet {
-        println!("Model supports probability estimates, but disabled in prediction.");
+        say(format_args!(
+            "Model supports probability estimates, but disabled in prediction.\n"
+        ));
     }
 
     // Load test data
     let problem = load_problem(test_file).unwrap_or_else(|e| {
-        eprintln!("can't open input file {test_file}: {e}");
+        complain(format_args!("can't open input file {test_file}: {e}\n"));
         process::exit(1);
     });
 
     // Open output file
     let out = File::create(output_file).unwrap_or_else(|e| {
-        eprintln!("can't open output file {output_file}: {e}");
+        complain(format_args!("can't open output file {output_file}: {e}\n"));
         process::exit(1);
     });
     let mut out = BufWriter::new(out);
@@ -161,11 +177,11 @@ fn main() {
         if matches!(svm_type, SvmType::EpsilonSvr | SvmType::NuSvr) {
             if !quiet {
                 let sigma = model.svr_probability().unwrap_or(0.0);
-                println!(
+                say(format_args!(
                     "Prob. model for test data: target value = predicted value + z,\n\
-                     z: Laplace distribution e^(-|z|/sigma)/(2sigma),sigma={}",
+                     z: Laplace distribution e^(-|z|/sigma)/(2sigma),sigma={}\n",
                     format_g(sigma)
-                );
+                ));
             }
         } else if svm_type == SvmType::OneClass {
             write_or_exit(writeln!(out, "label normal outlier"), output_file);
@@ -188,7 +204,7 @@ fn main() {
     for instance in &problem.instances {
         let predict_label = if use_probability_output {
             let (label, probs) = predict_probability(&model, instance).unwrap_or_else(|| {
-                eprintln!("probability prediction failed");
+                complain(format_args!("probability prediction failed\n"));
                 process::exit(1);
             });
             write_or_exit(write!(out, "{}", format_g(label)), output_file);
@@ -212,11 +228,14 @@ fn main() {
     if !quiet {
         if matches!(svm_type, SvmType::EpsilonSvr | SvmType::NuSvr) {
             let (mse, r2) = regression_metrics(&predictions, &problem.labels);
-            println!("Mean squared error = {} (regression)", format_g(mse));
-            println!(
-                "Squared correlation coefficient = {} (regression)",
+            say(format_args!(
+                "Mean squared error = {} (regression)\n",
+                format_g(mse)
+            ));
+            say(format_args!(
+                "Squared correlation coefficient = {} (regression)\n",
                 format_g(r2)
-            );
+            ));
         } else {
             let total = problem.labels.len();
             #[expect(
@@ -228,12 +247,12 @@ fn main() {
                 .zip(problem.labels.iter())
                 .filter(|&(&p, &l)| p == l)
                 .count();
-            println!(
-                "Accuracy = {}% ({}/{}) (classification)",
+            say(format_args!(
+                "Accuracy = {}% ({}/{}) (classification)\n",
                 format_g(100.0 * correct as f64 / total as f64),
                 correct,
                 total
-            );
+            ));
         }
     }
 }

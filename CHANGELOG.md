@@ -16,6 +16,7 @@
 - Fixed `load_problem` reading a number that is too large, such as `1e999`, as infinity, which gave a model of NaN; it now returns an error that names the line, as `svm-train` does
 - Fixed `check_parameter` and `SvmParameter::validate` accepting NaN; they now return an error that names the parameter or the row, also for an infinite feature, an infinite `gamma`, `coef0` or `p`, and a class label outside the `i32` range
 - Fixed one-class training panicking when the problem has fewer labels than rows; it ignores the labels and now accepts any number of them
+- Fixed the command-line tools stopping without a model, predictions or scaled data when they cannot write a message, for example to a closed pipe or a full disk; the message is lost, and the result is complete
 - Fixed numbers next to a power of ten in model files, scaling files and `format_g`, for example `9.9999999999999991e-05` and `1e+06`; the text is now the same as C `printf`
 - Fixed `svm-scale-rs` writing rows without a label, or with a value replaced by zero, when it could not read the input; it now names a line that it cannot parse and stops before it writes data, and it also stops for a damaged `-r` file
 - Fixed `svm-scale-rs` panicking when the reader of its output closes early, for example `svm-scale-rs data | head`

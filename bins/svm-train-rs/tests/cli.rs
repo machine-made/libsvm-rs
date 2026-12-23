@@ -369,3 +369,23 @@ fn progress_goes_to_stdout_and_quiet_keeps_warnings() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The weight of a missing class gives a warning, so the tool writes to both outputs.
+#[cfg(unix)]
+#[test]
+fn closed_outputs_keep_the_model() {
+    use std::process::Stdio;
+    let model_path = unique_tmp_dir("svm-train-closed").join("model");
+    let mut child = Command::new(bin_path())
+        .args(["-w777", "2"])
+        .arg(data_file("heart_scale"))
+        .arg(&model_path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    drop(child.stderr.take());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert!(fs::read_to_string(model_path).unwrap().contains("total_sv"));
+}
