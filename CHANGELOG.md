@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.9.4] - 2026-12-23
+
+### Fixed
+
+- When two or more classes get the same number of votes, `predict` and
+  `predict_values` now return the class that comes first in the model, as the C
+  LIBSVM does. Earlier versions returned the last of these classes. The fault
+  affected classification with three or more classes, also in cross-validation
+  and in `svm-predict`. Models that an earlier version saved are correct: only
+  the predictions change. Decision values and `predict_probability` do not
+  change.
+
 ## [0.9.3] - 2026-12-22
 
 ### Fixed
@@ -343,6 +355,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Parameter validation with ν-SVC feasibility check
 - 38 tests
 
+[0.9.4]: https://github.com/machine-made/libsvm-rs/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/machine-made/libsvm-rs/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/machine-made/libsvm-rs/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/machine-made/libsvm-rs/compare/v0.9.0...v0.9.1

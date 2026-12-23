@@ -88,13 +88,13 @@ pub fn predict_values(model: &SvmModel, x: &[SvmNode], dec_values: &mut [f64]) -
                 }
             }
 
-            // Find class with most votes
-            let vote_max_idx = vote
-                .iter()
-                .enumerate()
-                .max_by_key(|&(_, &v)| v)
-                .map(|(i, _)| i)
-                .unwrap_or(0);
+            // Find class with most votes; a tie keeps the first class, as in C
+            let mut vote_max_idx = 0;
+            for i in 1..nr_class {
+                if vote[i] > vote[vote_max_idx] {
+                    vote_max_idx = i;
+                }
+            }
 
             let _ = l; // suppress unused warning
             model.label[vote_max_idx] as f64
@@ -220,6 +220,29 @@ mod tests {
             .join("..")
             .join("..")
             .join("data")
+    }
+
+    #[test]
+    fn predict_vote_tie_takes_the_first_label() {
+        // No support vectors: each decision value is -rho.
+        let mut model = SvmModel {
+            param: crate::types::SvmParameter::default(),
+            nr_class: 3,
+            sv: Vec::new(),
+            sv_coef: vec![Vec::new(), Vec::new()],
+            rho: vec![-1.0, 1.0, -1.0],
+            prob_a: Vec::new(),
+            prob_b: Vec::new(),
+            prob_density_marks: Vec::new(),
+            sv_indices: Vec::new(),
+            label: vec![7, -3, 2],
+            n_sv: vec![0, 0, 0],
+        };
+        // The pairs (0, 1), (0, 2), (1, 2) vote for classes 0, 2, 1.
+        assert_eq!(predict(&model, &[]), 7.0);
+        // Two votes for class 2 still win.
+        model.rho = vec![-1.0, 1.0, 1.0];
+        assert_eq!(predict(&model, &[]), 2.0);
     }
 
     #[test]
