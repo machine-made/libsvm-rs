@@ -11,6 +11,8 @@ when you want LIBSVM's model and data formats without linking the C/C++ library.
 It covers the same SVM types, kernels, sparse text format, model files, and
 command-line tools as upstream.
 
+**[Try it in your browser](https://teach-a-map.vercel.app):** paint a few pixels of a satellite photo, and `libsvm-rs` learns to sort the rest.
+
 The aim is the same numbers as C LIBSVM. A verification pipeline checks this implementation against a pinned upstream LIBSVM build across
 classification, regression, one-class, probability, and precomputed-kernel
 cases, and CI compile-checks the core crate for `wasm32-unknown-unknown`.
