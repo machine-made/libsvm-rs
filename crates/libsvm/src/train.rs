@@ -11,6 +11,8 @@
     )
 )]
 
+use std::borrow::Cow;
+
 use crate::qmatrix::{OneClassQ, SvcQ, SvrQ};
 use crate::solver::{SolutionInfo, Solver, SolverVariant};
 use crate::types::{SvmModel, SvmNode, SvmParameter, SvmProblem, SvmType};
@@ -405,6 +407,7 @@ fn count_nonzero(nonzero: &[bool], start: usize, len: usize) -> Option<usize> {
 ///
 /// Panics for empty classification input, unequal label and instance lengths, overflowing counts,
 /// solver rows above 2^53, or inconsistent internal class offsets.
+/// One-class training ignores the labels and accepts any number of them.
 #[must_use]
 pub fn svm_train(problem: &SvmProblem, param: &SvmParameter) -> SvmModel {
     // Compute effective gamma if zero
@@ -434,7 +437,14 @@ pub fn svm_train(problem: &SvmProblem, param: &SvmParameter) -> SvmModel {
 }
 
 fn train_regression_or_one_class(problem: &SvmProblem, param: &SvmParameter) -> Option<SvmModel> {
-    let f = svm_train_one(&problem.instances, &problem.labels, param, 0.0, 0.0)?;
+    // One-class training never reads the labels, so their count does not matter.
+    let rows = problem.instances.len();
+    let labels = if param.svm_type == SvmType::OneClass && problem.labels.len() != rows {
+        Cow::Owned(vec![1.0; rows])
+    } else {
+        Cow::Borrowed(&problem.labels)
+    };
+    let f = svm_train_one(&problem.instances, &labels, param, 0.0, 0.0)?;
 
     // Extract support vectors
     let mut sv = Vec::new();
@@ -473,7 +483,8 @@ fn train_regression_or_one_class(problem: &SvmProblem, param: &SvmParameter) -> 
                 model.prob_a = vec![crate::probability::svm_svr_probability(problem, param)];
             }
             SvmType::OneClass => {
-                if let Some(marks) = crate::probability::svm_one_class_probability(problem, &model)
+                if let Some(marks) =
+                    crate::probability::one_class_density_marks(&problem.instances, &model).ok()?
                 {
                     model.prob_density_marks = marks;
                 }

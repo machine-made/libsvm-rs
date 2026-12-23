@@ -46,6 +46,7 @@
 //! Training returns [`SvmModel`]; prediction returns values, with `Option` for probability metadata that may be absent.
 //! These entry points do not convert every invalid caller value into `Err`.
 //! Unequal label and instance lengths panic during training, with a message.
+//! One-class training ignores the labels and accepts any number of them.
 //! Prediction panics if a hand-built model has inconsistent arrays, including support-vector counts that disagree with its vectors.
 //! Other caller requirements and panic conditions appear on each entry point.
 //!

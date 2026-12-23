@@ -243,6 +243,10 @@ fn try_predict_probability(
 ) -> Result<Option<(f64, Vec<f64>)>, &'static str> {
     (|| {
         match model.param.svm_type {
+            _ if model.is_single_class_probability() => {
+                Some(Some((f64::from(*model.label.first()?), vec![1.0])))
+            }
+
             SvmType::CSvc | SvmType::NuSvc
                 if !model.prob_a.is_empty() && !model.prob_b.is_empty() =>
             {

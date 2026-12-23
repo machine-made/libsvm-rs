@@ -21,7 +21,7 @@
 
 use crate::predict::predict_values;
 use crate::train::svm_train;
-use crate::types::{SvmModel, SvmParameter, SvmProblem};
+use crate::types::{SvmModel, SvmNode, SvmParameter, SvmProblem};
 use crate::util::c_rand;
 #[cfg(feature = "rayon")]
 use rayon::prelude::*;
@@ -570,14 +570,22 @@ fn try_one_class_probability(
     prob: &SvmProblem,
     model: &SvmModel,
 ) -> Result<Option<Vec<f64>>, &'static str> {
+    if prob.labels.len() != prob.instances.len() {
+        return Err("inconsistent row lengths; pass one label per instance");
+    }
+    one_class_density_marks(&prob.instances, model)
+}
+
+/// Density marks from the rows alone. `Ok(None)` means too few rows.
+pub(crate) fn one_class_density_marks(
+    instances: &[Vec<SvmNode>],
+    model: &SvmModel,
+) -> Result<Option<Vec<f64>>, &'static str> {
     (|| {
-        let l = prob.labels.len();
-        if prob.instances.len() != l {
-            return None;
-        }
+        let l = instances.len();
         let mut dec_values = vec![0.0; l];
 
-        for (dv_slot, instance) in dec_values.iter_mut().zip(prob.instances.iter()) {
+        for (dv_slot, instance) in dec_values.iter_mut().zip(instances) {
             let mut dv = [0.0];
             predict_values(model, instance, &mut dv);
             *dv_slot = dv[0];
@@ -629,7 +637,7 @@ fn try_one_class_probability(
         }
         Some(Some(marks))
     })()
-    .ok_or("inconsistent row lengths or density mark indices; pass one label per instance")
+    .ok_or("inconsistent density mark indices; this is a library bug, report it")
 }
 
 // ─── SVR probability ─────────────────────────────────────────────────

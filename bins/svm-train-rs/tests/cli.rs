@@ -287,3 +287,58 @@ fn random_cross_validation_flag_permutations() {
         assert!(stdout.contains("Cross Validation Accuracy"));
     }
 }
+
+#[test]
+fn input_above_the_library_size_limit_trains() {
+    // The library stops at 64 MiB by default. C has no limit, and neither has this tool.
+    use std::io::Write;
+    let dir = unique_tmp_dir("svm-train-large");
+    let data_path = dir.join("large");
+    let mut file = std::io::BufWriter::new(fs::File::create(&data_path).unwrap());
+    let padding = " ".repeat(1024 * 1024);
+    for row in 0..66 {
+        let label = row % 2;
+        writeln!(file, "{label} 1:{label}{padding}").unwrap();
+    }
+    file.flush().unwrap();
+    drop(file);
+    let output = Command::new(bin_path())
+        .args(["-q", "-t", "0"])
+        .arg(&data_path)
+        .arg(dir.join("model"))
+        .output()
+        .unwrap();
+    fs::remove_file(&data_path).unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8(output.stderr).unwrap()
+    );
+}
+
+#[test]
+fn values_that_are_not_numbers_are_rejected() {
+    for (flags, message) in [
+        (["-g", "nan"], "gamma must be finite, got NaN"),
+        (["-g", "inf"], "gamma must be finite, got inf"),
+        (["-c", "nan"], "C is not a number"),
+        (["-e", "nan"], "eps is not a number"),
+        (["-w1", "nan"], "weight of class 1 is not a number"),
+    ] {
+        let model = unique_tmp_dir("svm-train-nan").join("model");
+        let output = Command::new(bin_path())
+            .arg("-q")
+            .args(flags)
+            .arg(data_file("heart_scale"))
+            .arg(&model)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "flags: {flags:?}");
+        assert!(
+            stderr.contains(message),
+            "flags: {flags:?}, stderr: {stderr}"
+        );
+        assert!(!model.exists());
+    }
+}

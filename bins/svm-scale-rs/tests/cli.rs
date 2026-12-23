@@ -306,3 +306,81 @@ fn random_scale_flag_permutations_still_generate_output() {
         assert_ne!(String::from_utf8(output.stdout).unwrap(), "");
     }
 }
+
+fn scale_text(tag: &str, text: &str) -> std::process::Output {
+    let data_path = unique_tmp_dir(tag).join("input");
+    fs::write(&data_path, text).unwrap();
+    Command::new(bin_path()).arg(&data_path).output().unwrap()
+}
+
+#[test]
+fn unreadable_lines_stop_the_program_and_write_no_data() {
+    // Each input used to give scaled rows with a missing label or a value of zero.
+    for (text, message) in [
+        (
+            "abc 1:1 2:3\n1 1:2 2:5\n",
+            "failed to read labels: line 1 of",
+        ),
+        (
+            "1 1:1 2:3\n\n1 1:2 2:5\n",
+            "failed to read labels: line 2 of",
+        ),
+        ("1 1:2\n1 1:xx\n", "invalid value at line 2 of"),
+        ("1 1:2\n1 1:1e999\n", "invalid value at line 2 of"),
+        ("1 1:2\n1 1:3 4\n", "expected index:value at line 2 of"),
+    ] {
+        let output = scale_text("svm-scale-unreadable", text);
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "input: {text:?}");
+        assert!(
+            stderr.contains(message),
+            "input: {text:?}, stderr: {stderr}"
+        );
+        assert!(output.stdout.is_empty(), "input: {text:?}");
+    }
+}
+
+#[test]
+fn damaged_parameter_file_stops_the_program() {
+    let dir = unique_tmp_dir("svm-scale-damaged-parameters");
+    let data_path = dir.join("input");
+    let params = dir.join("params");
+    fs::write(&data_path, "1 1:1 2:3\n0 1:2 2:5\n").unwrap();
+    for text in [
+        "",
+        "x\n-1\n",
+        "x\n-1 1\n1 0\n",
+        "x\n-1 1\n1 0 zero\n",
+        "y\n-1 1\n0 1\n",
+    ] {
+        fs::write(&params, text).unwrap();
+        let output = Command::new(bin_path())
+            .arg("-r")
+            .arg(&params)
+            .arg(&data_path)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(!output.status.success(), "parameters: {text:?}");
+        assert!(
+            stderr.contains("failed to read scaling parameters"),
+            "stderr: {stderr}"
+        );
+        assert_eq!(output.stdout, b"");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn closed_output_pipe_does_not_panic() {
+    use std::process::Stdio;
+    let mut child = Command::new(bin_path())
+        .arg(data_file("housing_scale"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
+}

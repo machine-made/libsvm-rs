@@ -58,74 +58,65 @@ impl Gfmt {
 }
 
 impl fmt::Display for Gfmt {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "C truncates the same values at these points"
-    )]
-    #[expect(
-        clippy::cast_possible_wrap,
-        reason = "C converts the same values at these points"
-    )]
-    #[expect(
-        clippy::cast_sign_loss,
-        reason = "C converts the same signed values at these points"
-    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let v = self.value;
-        let p = self.precision;
-
-        if !v.is_finite() {
-            return write!(f, "{v}"); // inf, -inf, NaN
+        if v.is_sign_negative() {
+            f.write_str("-")?;
         }
-
+        if v.is_nan() {
+            return f.write_str("nan");
+        }
+        if v.is_infinite() {
+            return f.write_str("inf");
+        }
         if v == 0.0 {
-            // Preserve sign of -0.0
-            if v.is_sign_negative() {
-                return write!(f, "-0");
-            }
-            return write!(f, "0");
+            return f.write_str("0");
         }
 
-        // Compute the exponent (floor of log10(|v|))
-        let abs_v = v.abs();
-        let exp = abs_v.log10().floor() as i32;
+        // C chooses the notation from the exponent of the rounded value, so
+        // 9.999999 at six digits has exponent 1. `log10` of the unrounded value
+        // gives the wrong exponent next to a power of ten.
+        let decimals = self.precision.checked_sub(1).ok_or(fmt::Error)?;
+        let rounded = format!("{:.decimals$e}", v.abs());
+        let (mantissa, exponent) = rounded.split_once('e').ok_or(fmt::Error)?;
+        let exp: i32 = exponent.parse().map_err(|_| fmt::Error)?;
+        let (lead, tail) = mantissa.split_once('.').unwrap_or((mantissa, ""));
 
-        if exp < -4 || exp >= p as i32 {
-            // Use scientific notation
-            let s = format!("{:.prec$e}", v, prec = p.checked_sub(1).ok_or(fmt::Error)?);
-            // Rust uses 'e', C uses 'e'. Strip trailing zeros in mantissa.
-            // C zero-pads exponent to at least 2 digits (e-05 not e-5).
-            if let Some((mantissa, exponent)) = s.split_once('e') {
-                let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
-                // Parse exponent, reformat with at least 2 digits
-                let exp_val: i32 = exponent.parse().unwrap_or(0);
-                let exp_str = if exp_val < 0 {
-                    format!("-{:02}", exp_val.unsigned_abs())
-                } else {
-                    format!("+{exp_val:02}")
-                };
-                write!(f, "{mantissa}e{exp_str}")
-            } else {
-                write!(f, "{s}")
+        let Ok(places) = usize::try_from(exp) else {
+            let tail = tail.trim_end_matches('0');
+            if exp < -4 {
+                return write_scientific(f, lead, tail, exp);
             }
-        } else {
-            // Use fixed notation. Number of decimal places = precision - (exp + 1)
-            let decimal_places = if exp >= 0 {
-                p.checked_sub(exp.checked_add(1).ok_or(fmt::Error)? as usize)
-                    .ok_or(fmt::Error)?
-            } else {
-                p.checked_add((-1i32).checked_sub(exp).ok_or(fmt::Error)? as usize)
-                    .ok_or(fmt::Error)?
-            };
-            let s = format!("{v:.decimal_places$}");
-            let s = if s.contains('.') {
-                s.trim_end_matches('0').trim_end_matches('.')
-            } else {
-                &s
-            };
-            write!(f, "{s}")
+            // Fixed notation below one: 0.00ddd.
+            let zeros = usize::try_from(exp.unsigned_abs())
+                .map_err(|_| fmt::Error)?
+                .checked_sub(1)
+                .ok_or(fmt::Error)?;
+            return write!(f, "0.{:0<zeros$}{lead}{tail}", "");
+        };
+        if places >= self.precision {
+            return write_scientific(f, lead, tail.trim_end_matches('0'), exp);
         }
+        // `places` is below the precision, so it does not pass the end of `tail`.
+        let (whole, fraction) = tail.split_at_checked(places).ok_or(fmt::Error)?;
+        write!(f, "{lead}{whole}")?;
+        write_fraction(f, fraction.trim_end_matches('0'))
     }
+}
+
+fn write_fraction(f: &mut fmt::Formatter<'_>, digits: &str) -> fmt::Result {
+    if digits.is_empty() {
+        return Ok(());
+    }
+    write!(f, ".{digits}")
+}
+
+/// Writes `d.ddde+XX` with at least two exponent digits, as C does.
+fn write_scientific(f: &mut fmt::Formatter<'_>, lead: &str, tail: &str, exp: i32) -> fmt::Result {
+    f.write_str(lead)?;
+    write_fraction(f, tail)?;
+    let sign = if exp < 0 { '-' } else { '+' };
+    write!(f, "e{sign}{:02}", exp.unsigned_abs())
 }
 
 /// Format like C's `%.17g`
@@ -546,6 +537,12 @@ pub fn load_problem_from_reader_with_options(
             line: line_num,
             message: format!("invalid label: {label_str}"),
         })?;
+        if overflowed(label, label_str) {
+            return Err(SvmError::ParseError {
+                line: line_num,
+                message: format!("label is too large for a 64-bit float: {label_str}"),
+            });
+        }
 
         // Parse features (must be in ascending index order).
         let mut nodes = Vec::new();
@@ -570,6 +567,12 @@ pub fn load_problem_from_reader_with_options(
                 line: line_num,
                 message: format!("invalid value: {val_str}"),
             })?;
+            if overflowed(value, val_str) {
+                return Err(SvmError::ParseError {
+                    line: line_num,
+                    message: format!("value is too large for a 64-bit float: {val_str}"),
+                });
+            }
             prev_index = index;
             nodes.push(SvmNode { index, value });
         }
@@ -579,6 +582,13 @@ pub fn load_problem_from_reader_with_options(
     }
 
     Ok(SvmProblem { labels, instances })
+}
+
+/// Reports a number such as `1e999`, which Rust parses as infinity.
+///
+/// C LIBSVM rejects it. A written `inf` is not an overflow, and C accepts it.
+fn overflowed(value: f64, text: &str) -> bool {
+    value.is_infinite() && text.bytes().any(|b| b.is_ascii_digit())
 }
 
 // ─── Model file I/O ──────────────────────────────────────────────────
@@ -741,7 +751,9 @@ pub fn save_model_to_writer(mut w: impl Write, model: &SvmModel) -> Result<(), S
     }
 
     // probA
-    if !model.prob_a.is_empty() {
+    // C writes the bare `probA` and `probB` keywords for a single class.
+    let single_class_probability = model.is_single_class_probability();
+    if !model.prob_a.is_empty() || single_class_probability {
         write!(w, "probA")?;
         for v in &model.prob_a {
             write!(w, " {}", fmt_17g(*v))?;
@@ -750,7 +762,7 @@ pub fn save_model_to_writer(mut w: impl Write, model: &SvmModel) -> Result<(), S
     }
 
     // probB
-    if !model.prob_b.is_empty() {
+    if !model.prob_b.is_empty() || single_class_probability {
         write!(w, "probB")?;
         for v in &model.prob_b {
             write!(w, " {}", fmt_17g(*v))?;
@@ -814,6 +826,8 @@ pub fn save_model_to_writer(mut w: impl Write, model: &SvmModel) -> Result<(), S
         writeln!(w)?;
     }
 
+    // Dropping a `BufWriter` discards its last write error, such as a full disk.
+    w.flush()?;
     Ok(())
 }
 
@@ -827,7 +841,7 @@ pub fn save_model_to_writer(mut w: impl Write, model: &SvmModel) -> Result<(), S
 /// - embedded NUL byte absence,
 /// - known `svm_type` and `kernel_type` values,
 /// - `nr_class` and `total_sv` caps,
-/// - `nr_class >= 2`,
+/// - `nr_class >= 2`, or 1 for a classifier trained on a single class,
 /// - `rho` length for classification, one-class, and regression models,
 /// - `label` and `nr_sv` length when present,
 /// - `sum(nr_sv) == total_sv` when `nr_sv` is present,
@@ -939,6 +953,7 @@ pub fn load_model_from_reader_with_options(
     let mut total_sv: usize = 0;
     let mut rho: Vec<f64> = Vec::new();
     let mut label: Vec<i32> = Vec::new();
+    let (mut has_prob_a, mut has_prob_b) = (false, false);
     let mut prob_a: Vec<f64> = Vec::new();
     let mut prob_b: Vec<f64> = Vec::new();
     let mut prob_density_marks: Vec<f64> = Vec::new();
@@ -1049,9 +1064,11 @@ pub fn load_model_from_reader_with_options(
             }
             "probA" => {
                 prob_a = parse_multiple(&mut parts, line_num, "probA")?;
+                has_prob_a = true;
             }
             "probB" => {
                 prob_b = parse_multiple(&mut parts, line_num, "probB")?;
+                has_prob_b = true;
             }
             "prob_density_marks" => {
                 prob_density_marks = parse_multiple(&mut parts, line_num, "prob_density_marks")?;
@@ -1100,14 +1117,7 @@ pub fn load_model_from_reader_with_options(
     // which would trigger terabyte-scale reservations before any real data is
     // read. Amortized `Vec` growth caps peak memory at the actually-parsed
     // payload.
-    let m = nr_class
-        .checked_sub(1)
-        .ok_or_else(|| {
-            SvmError::ModelFormatError(
-                "nr_class must be positive; set nr_class to 2 or more".into(),
-            )
-        })?
-        .max(1);
+    let m = coefficient_row_count(nr_class)?;
     let mut sv_coef: Vec<Vec<f64>> = (0..m).map(|_| Vec::new()).collect();
     let mut sv: Vec<Vec<SvmNode>> = Vec::new();
 
@@ -1187,6 +1197,10 @@ pub fn load_model_from_reader_with_options(
         sv.push(nodes);
     }
 
+    // A single class has no value after the keywords, so the two keywords are the only record.
+    param.probability |=
+        nr_class == 1 && has_prob_a && has_prob_b && prob_a.is_empty() && prob_b.is_empty();
+
     let model = SvmModel {
         param,
         nr_class,
@@ -1202,6 +1216,13 @@ pub fn load_model_from_reader_with_options(
     };
     validate_model(&model)?;
     Ok(model)
+}
+
+/// Coefficient rows of a model: one fewer than its classes.
+fn coefficient_row_count(nr_class: usize) -> Result<usize, SvmError> {
+    nr_class.checked_sub(1).ok_or_else(|| {
+        SvmError::ModelFormatError("nr_class must be positive; set nr_class to 1 or more".into())
+    })
 }
 
 /// Validate the shared structural invariants required of a loaded/deserialized model.
@@ -1248,15 +1269,7 @@ pub(crate) fn validate_model(model: &SvmModel) -> Result<(), SvmError> {
         &model.n_sv,
     )?;
 
-    let expected_rows = model
-        .nr_class
-        .checked_sub(1)
-        .ok_or_else(|| {
-            SvmError::ModelFormatError(
-                "nr_class must be positive; set nr_class to 2 or more".into(),
-            )
-        })?
-        .max(1);
+    let expected_rows = coefficient_row_count(model.nr_class)?;
     if model.sv_coef.len() != expected_rows {
         return Err(SvmError::ModelFormatError(format!(
             "sv_coef has {} rows, expected {}",
@@ -1393,11 +1406,11 @@ fn validate_model_header(
     let is_regression = matches!(svm_type, SvmType::EpsilonSvr | SvmType::NuSvr);
     let is_one_class = matches!(svm_type, SvmType::OneClass);
 
-    // nr_class must be at least 2 under the LIBSVM convention (regression and
-    // one-class store nr_class=2 as well, because the one-vs-one scaffolding
-    // is reused). nr_class==0 or 1 would yield `m = nr_class - 1 = 0` or
-    // underflow-prone arithmetic elsewhere.
-    if nr_class < 2 {
+    // Regression and one-class models store nr_class=2, because the one-vs-one
+    // scaffolding is reused. A classifier trained on rows of one class stores
+    // nr_class=1 and that label; it has no class pair, and C loads it.
+    let single_class = is_classification && nr_class == 1 && label.len() == 1;
+    if nr_class < 2 && !single_class {
         return Err(SvmError::ModelFormatError(format!(
             "nr_class must be >= 2, got {nr_class}"
         )));
@@ -1578,6 +1591,24 @@ mod tests {
         assert_eq!(format_g(1000.0), "1000");
         assert_eq!(format_17g(1000.5), "1000.5");
         assert_eq!(format_17g(-0.0), "-0");
+        // Values next to a power of ten. The expected text is C `printf` output.
+        assert_eq!(format_g(999_999.5), "1e+06");
+        assert_eq!(format_g(999_999.4), "999999");
+        assert_eq!(format_g(0.000_099_999_99), "0.0001");
+        assert_eq!(format_g(-9.999_999), "-10");
+        assert_eq!(
+            format_17g(9.999_999_999_999_999e-5),
+            "9.9999999999999991e-05"
+        );
+        assert_eq!(
+            format_17g(0.009_999_999_999_999_998),
+            "0.0099999999999999985"
+        );
+        assert_eq!(format_17g(1e17), "1e+17");
+        assert_eq!(format_17g(1e16), "10000000000000000");
+        assert_eq!(format_17g(5e-324), "4.9406564584124654e-324");
+        assert_eq!(format_g(f64::NAN), "nan");
+        assert_eq!(format_g(f64::NEG_INFINITY), "-inf");
     }
 
     #[test]
