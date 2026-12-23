@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes go into the latest release on crates.io (currently 0.9.x).
+Security fixes go into the latest release on crates.io (currently 0.10.x).
 
 ## Reporting a vulnerability
 

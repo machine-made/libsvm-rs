@@ -181,7 +181,7 @@ enable an optional feature:
 
 ```toml
 [dependencies]
-libsvm-rs = "0.9.3"
+libsvm-rs = "0.10.0"
 ```
 
 MSRV is Rust `1.85` for all builds.
