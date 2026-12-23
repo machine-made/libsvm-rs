@@ -515,7 +515,7 @@ Coverage metrics: 93.24% line coverage, 94.35% function coverage (library crate)
 
 1. Fork the repository
 2. Create a feature branch
-3. Run `mise run check` ([mise](https://mise.jdx.dev) installs the tools it needs)
+3. Run `mise run check`. [mise](https://mise.jdx.dev) installs cargo-nextest and cargo-deny; [CONTRIBUTING.md](CONTRIBUTING.md) lists the other tools it needs
 4. Run the full differential suite (`DIFF_SCOPE=full python3 scripts/run_differential_suite.py`) on the unchanged and on the changed code on the same machine, and confirm the results match
 5. Submit a pull request
 
