@@ -420,6 +420,8 @@ fn rows_before_a_late_error_are_written() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("invalid value at line 2"), "{stderr}");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "1 1:-1 \n");
+    // Tools that copy the source tree stumble over a named pipe.
+    fs::remove_dir_all(dir).unwrap();
 }
 
 fn scale(dir: &Path, args: &[&str]) -> (String, String) {
