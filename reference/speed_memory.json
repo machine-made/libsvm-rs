@@ -3,7 +3,7 @@
   "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
   "gcc": "gcc (GCC) 16.2.1 20260810",
   "kernel": "rbf (-t 2), C-SVC (-s 0), default cost, gamma and cache size",
-  "method": "1 warm-up and 10 timed runs, rotating order, one thread, nice 19",
+  "method": "1 warm-up and 10 timed runs, rotating order, one thread, nice 19; peak memory read by a small C launcher that forks each program",
   "sets": [
     {
       "classes": 3,
@@ -12,27 +12,27 @@
       "model_bytes": 1443562,
       "train": {
         "c": {
-          "median_seconds": 1.4976,
-          "median_peak_mib": 104.36
+          "median_seconds": 1.4886,
+          "median_peak_mib": 104.37
         },
         "rust": {
-          "median_seconds": 1.3607,
+          "median_seconds": 1.3408,
           "median_peak_mib": 105.29
         },
-        "time_ratio": 0.9086,
-        "memory_ratio": 1.0089
+        "time_ratio": 0.9007,
+        "memory_ratio": 1.0088
       },
       "predict": {
         "c": {
-          "median_seconds": 0.624,
-          "median_peak_mib": 13.12
+          "median_seconds": 0.6152,
+          "median_peak_mib": 6.06
         },
         "rust": {
-          "median_seconds": 0.7446,
-          "median_peak_mib": 13.12
+          "median_seconds": 0.7346,
+          "median_peak_mib": 7.23
         },
-        "time_ratio": 1.1933,
-        "memory_ratio": 1.0
+        "time_ratio": 1.1941,
+        "memory_ratio": 1.1931
       }
     },
     {
@@ -42,27 +42,27 @@
       "model_bytes": 1910950,
       "train": {
         "c": {
-          "median_seconds": 1.9052,
-          "median_peak_mib": 32.88
+          "median_seconds": 1.8535,
+          "median_peak_mib": 33.17
         },
         "rust": {
-          "median_seconds": 1.6724,
-          "median_peak_mib": 32.74
+          "median_seconds": 1.6047,
+          "median_peak_mib": 32.95
         },
-        "time_ratio": 0.8778,
-        "memory_ratio": 0.9957
+        "time_ratio": 0.8658,
+        "memory_ratio": 0.9934
       },
       "predict": {
         "c": {
-          "median_seconds": 0.7905,
-          "median_peak_mib": 13.12
+          "median_seconds": 0.7458,
+          "median_peak_mib": 6.43
         },
         "rust": {
-          "median_seconds": 0.8965,
-          "median_peak_mib": 13.12
+          "median_seconds": 0.847,
+          "median_peak_mib": 7.53
         },
-        "time_ratio": 1.1341,
-        "memory_ratio": 1.0
+        "time_ratio": 1.1357,
+        "memory_ratio": 1.1711
       }
     },
     {
@@ -72,29 +72,124 @@
       "model_bytes": 2551184,
       "train": {
         "c": {
-          "median_seconds": 2.0293,
-          "median_peak_mib": 16.09
+          "median_seconds": 1.9594,
+          "median_peak_mib": 16.34
         },
         "rust": {
-          "median_seconds": 1.7964,
-          "median_peak_mib": 15.54
+          "median_seconds": 1.7377,
+          "median_peak_mib": 15.77
         },
-        "time_ratio": 0.8852,
-        "memory_ratio": 0.9658
+        "time_ratio": 0.8869,
+        "memory_ratio": 0.9651
       },
       "predict": {
         "c": {
-          "median_seconds": 0.8721,
-          "median_peak_mib": 13.12
+          "median_seconds": 0.8437,
+          "median_peak_mib": 6.81
         },
         "rust": {
-          "median_seconds": 1.0176,
-          "median_peak_mib": 13.11
+          "median_seconds": 0.9877,
+          "median_peak_mib": 8.08
         },
-        "time_ratio": 1.1668,
-        "memory_ratio": 0.9992
+        "time_ratio": 1.1707,
+        "memory_ratio": 1.1865
       }
     }
   ],
-  "stage_b_follow_ups": []
+  "stage_b_follow_ups": [],
+  "second_run": {
+    "sets": [
+      {
+        "classes": 3,
+        "rows": 8000,
+        "features": 16,
+        "model_bytes": 1443562,
+        "train": {
+          "c": {
+            "median_seconds": 1.4778,
+            "median_peak_mib": 104.48
+          },
+          "rust": {
+            "median_seconds": 1.33,
+            "median_peak_mib": 105.48
+          },
+          "time_ratio": 0.9,
+          "memory_ratio": 1.0096
+        },
+        "predict": {
+          "c": {
+            "median_seconds": 0.6086,
+            "median_peak_mib": 6.05
+          },
+          "rust": {
+            "median_seconds": 0.7306,
+            "median_peak_mib": 7.34
+          },
+          "time_ratio": 1.2005,
+          "memory_ratio": 1.2132
+        }
+      },
+      {
+        "classes": 6,
+        "rows": 8000,
+        "features": 16,
+        "model_bytes": 1910950,
+        "train": {
+          "c": {
+            "median_seconds": 1.8788,
+            "median_peak_mib": 32.99
+          },
+          "rust": {
+            "median_seconds": 1.6057,
+            "median_peak_mib": 32.84
+          },
+          "time_ratio": 0.8546,
+          "memory_ratio": 0.9955
+        },
+        "predict": {
+          "c": {
+            "median_seconds": 0.7518,
+            "median_peak_mib": 6.39
+          },
+          "rust": {
+            "median_seconds": 0.8439,
+            "median_peak_mib": 7.5
+          },
+          "time_ratio": 1.1225,
+          "memory_ratio": 1.1737
+        }
+      },
+      {
+        "classes": 10,
+        "rows": 8000,
+        "features": 16,
+        "model_bytes": 2551184,
+        "train": {
+          "c": {
+            "median_seconds": 1.9932,
+            "median_peak_mib": 16.41
+          },
+          "rust": {
+            "median_seconds": 1.7314,
+            "median_peak_mib": 15.95
+          },
+          "time_ratio": 0.8687,
+          "memory_ratio": 0.972
+        },
+        "predict": {
+          "c": {
+            "median_seconds": 0.8616,
+            "median_peak_mib": 6.81
+          },
+          "rust": {
+            "median_seconds": 0.9869,
+            "median_peak_mib": 8.09
+          },
+          "time_ratio": 1.1454,
+          "memory_ratio": 1.188
+        }
+      }
+    ],
+    "moved_over_10_percent_against_first_run": []
+  }
 }

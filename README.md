@@ -65,21 +65,23 @@ seeded Gaussian-mixture sets of 8000 rows and 16 features with 3, 6 and 10
 classes (C-SVC, RBF kernel, default parameters). The C training time is 1.5 to
 2.0 s. One thread, nice 19, one warm-up run and ten timed runs in rotating
 order. A pair is timed only when both programs write the same model text and
-the same predictions. Peak memory is the maximum resident set of the process.
-A ratio below `1.0` means Rust used less time or memory.
+the same predictions. A small C launcher records each program's peak resident
+memory; its `/bin/true` check measured 1.38 MiB. A ratio below `1.0` means
+Rust used less time or memory.
 
 | Classes | Train time | Train memory | Predict time | Predict memory |
 |---:|---:|---:|---:|---:|
-| 3 | `0.909` | `1.009` | `1.193` | `1.000` |
-| 6 | `0.878` | `0.996` | `1.134` | `1.000` |
-| 10 | `0.885` | `0.966` | `1.167` | `0.999` |
+| 3 | `0.901` | `1.009` | `1.194` | `1.193` |
+| 6 | `0.866` | `0.993` | `1.136` | `1.171` |
+| 10 | `0.887` | `0.965` | `1.171` | `1.187` |
 
 Measured on 2026-12-25 (AMD Ryzen 9 9900X, rustc 1.101.0, gcc 16.2.1). A second
 full run on the same sizes gave every time ratio within 10 percent of the
-first. No pair has Rust above 2.0 times the C time or above 1.5 times the C
-peak memory. Prediction is the slowest relative operation, at 1.13 to 1.19
-times C. The numbers are in
-[`reference/speed_memory.json`](reference/speed_memory.json).
+first. Both runs are recorded in
+[`reference/speed_memory.json`](reference/speed_memory.json). No pair has Rust
+above 2.0 times the C time or above 1.5 times the C peak memory. Prediction
+is the slowest relative operation, at 1.14 to 1.19 times C. Rust prediction
+uses 1.17 to 1.19 times C peak memory.
 
 ## Parity Status
 

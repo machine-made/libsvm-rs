@@ -34,6 +34,7 @@ MAX_ROWS = 64000
 SLOW_RATIO = 2.0
 MEMORY_RATIO = 1.5
 STABLE_BAND = 0.10
+IDLE_LIMIT_MIB = 4.0
 
 
 def write_set(path: Path, classes: int, rows: int, seed: int) -> None:
@@ -49,21 +50,60 @@ def write_set(path: Path, classes: int, rows: int, seed: int) -> None:
             out.write(f"{label} {cells}\n")
 
 
+LAUNCHER_C = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+
+/* peakrss FILE CMD ARGS...: run CMD, write its peak resident memory (KiB) to FILE.
+   The process that forks CMD is this small program, so the number is the child's own. */
+int main(int argc, char **argv) {
+    if (argc < 3) return 2;
+    pid_t pid = fork();
+    if (pid < 0) return 2;
+    if (pid == 0) { execv(argv[2], argv + 2); _exit(127); }
+    int status;
+    struct rusage ru;
+    if (wait4(pid, &status, 0, &ru) < 0) return 2;
+    FILE *f = fopen(argv[1], "w");
+    if (!f) return 2;
+    fprintf(f, "%ld\n", ru.ru_maxrss);
+    fclose(f);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+"""
+
+LAUNCHER: Path | None = None
+RSS_FILE: Path | None = None
+
+
+def build_launcher(work: Path) -> None:
+    """Build the memory-measuring launcher into `work`."""
+    global LAUNCHER, RSS_FILE
+    src = work / "peakrss.c"
+    src.write_text(LAUNCHER_C)
+    LAUNCHER = work / "peakrss"
+    RSS_FILE = work / "peakrss.out"
+    subprocess.run(["gcc", "-O2", "-o", str(LAUNCHER), str(src)], check=True)
+
+
 def run_timed(cmd: list[str], env: dict[str, str]) -> tuple[float, float]:
-    """Run `cmd`; return wall seconds and peak resident memory in MiB."""
+    """Run `cmd` through the launcher; return wall seconds and peak resident memory in MiB."""
+    assert LAUNCHER is not None and RSS_FILE is not None, "call build_launcher first"
     start = time.perf_counter()
-    proc = subprocess.Popen(
-        cmd,
+    proc = subprocess.run(
+        [str(LAUNCHER), str(RSS_FILE), *cmd],
         env=env,
         stdout=subprocess.DEVNULL,
         preexec_fn=lambda: os.nice(19),
+        check=False,
     )
-    _, status, usage = os.wait4(proc.pid, 0)
     elapsed = time.perf_counter() - start
-    proc.returncode = os.waitstatus_to_exitcode(status)
     if proc.returncode != 0:
         raise RuntimeError(f"command failed ({proc.returncode}): {' '.join(cmd)}")
-    return elapsed, usage.ru_maxrss / 1024.0
+    return elapsed, int(RSS_FILE.read_text()) / 1024.0
 
 
 def measure(
@@ -199,6 +239,10 @@ def unstable(sets: list[dict[str, object]], previous: dict[str, object]) -> list
 
 def self_test(tools: Tools, work: Path, runs: int) -> int:
     """Time the C programs against themselves; the ratio must lie in 0.97 to 1.03."""
+    _, idle = run_timed(["/bin/true"], tools.env)
+    print(f"self-test: /bin/true peak memory {idle:.2f} MiB")
+    if idle >= IDLE_LIMIT_MIB:
+        return 1
     same = Tools(tools.c_train, tools.c_predict, tools.c_train, tools.c_predict)
     rows = probe_rows(same, work, 3, 0.5)
     entry = bench_set(same, work, 3, rows, 1, runs)
@@ -227,6 +271,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
+        build_launcher(work)
         if args.self_test:
             return self_test(tools, work, args.runs)
         previous = json.loads(args.compare.read_text()) if args.compare else None
@@ -242,7 +287,7 @@ def main() -> int:
         "rustc": command_output(["rustc", "--version"]),
         "gcc": command_output(["gcc", "--version"]),
         "kernel": "rbf (-t 2), C-SVC (-s 0), default cost, gamma and cache size",
-        "method": f"{args.warmup} warm-up and {args.runs} timed runs, rotating order, one thread, nice 19",
+        "method": f"{args.warmup} warm-up and {args.runs} timed runs, rotating order, one thread, nice 19; peak memory read by a small C launcher that forks each program",
         "sets": sets,
         "stage_b_follow_ups": follow_ups(sets),
     }
