@@ -506,6 +506,7 @@ pub fn load_problem_from_reader_with_options(
 ) -> Result<SvmProblem, SvmError> {
     let mut labels = Vec::new();
     let mut instances = Vec::new();
+    let mut nodes: Vec<SvmNode> = Vec::new();
     let mut bytes_read: u64 = 0;
     let mut line_idx: usize = 0;
 
@@ -546,7 +547,7 @@ pub fn load_problem_from_reader_with_options(
         }
 
         // Parse features (must be in ascending index order).
-        let mut nodes = Vec::new();
+        nodes.clear();
         let mut prev_index: i32 = 0;
         for token in parts {
             let (idx_str, val_str) = token.split_once(':').ok_or_else(|| SvmError::ParseError {
@@ -579,7 +580,8 @@ pub fn load_problem_from_reader_with_options(
         }
 
         labels.push(label);
-        instances.push(nodes);
+        // A clone takes only the memory that the row needs. A pushed vector keeps spare room.
+        instances.push(nodes.clone());
     }
 
     Ok(SvmProblem { labels, instances })
@@ -1121,6 +1123,7 @@ pub fn load_model_from_reader_with_options(
     let m = coefficient_row_count(nr_class)?;
     let mut sv_coef: Vec<Vec<f64>> = (0..m).map(|_| Vec::new()).collect();
     let mut sv: Vec<Vec<SvmNode>> = Vec::new();
+    let mut nodes: Vec<SvmNode> = Vec::new();
 
     while sv.len() < total_sv {
         let raw = read_line_capped(
@@ -1163,7 +1166,7 @@ pub fn load_model_from_reader_with_options(
 
         // Remaining tokens are index:value pairs (ascending index order, same
         // invariant as the problem-file parser).
-        let mut nodes = Vec::new();
+        nodes.clear();
         let mut prev_index: i32 = 0;
         for token in parts {
             let (idx_str, val_str) = token.split_once(':').ok_or_else(|| {
@@ -1195,7 +1198,8 @@ pub fn load_model_from_reader_with_options(
         if param.kernel_type == KernelType::Precomputed {
             validate_precomputed_row(&nodes, line_num, "support vector")?;
         }
-        sv.push(nodes);
+        // A clone takes only the memory that the row needs. A pushed vector keeps spare room.
+        sv.push(nodes.clone());
     }
 
     // A single class has no value after the keywords, so the two keywords are the only record.
