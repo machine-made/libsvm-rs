@@ -126,7 +126,7 @@ jobs:
           done
           # Read once more: a base change after the last poll makes these reviews too old.
           if ! final=$(review_window) || [ "$final" != "$window" ]; then
-            echo "::error::The base branch changed, or GitHub did not answer. Run this job again."; exit 1
+            echo "::error::The base branch changed, or GitHub did not answer. After a base change, edit the PR or push: a re-run keeps the old base. Otherwise run this job again."; exit 1
           fi
           echo "CodeRabbit: $cr"; echo "cubic: $cu"
           cr_title=$(jq -r 'if .status=="completed" then .title else "missing" end' <<<"$cr")
