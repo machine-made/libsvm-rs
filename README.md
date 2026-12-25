@@ -58,6 +58,29 @@ remaining cases are SVR probability training on `housing_scale`, up to
 [`reference/benchmark_report.md`](reference/benchmark_report.md) and
 [`examples/comparison_summary.json`](examples/comparison_summary.json).
 
+### Train and predict time and peak memory on larger multiclass sets
+
+`scripts/speed_memory.py` times the Rust tools against the vendored C tools on
+seeded Gaussian-mixture sets of 8000 rows and 16 features with 3, 6 and 10
+classes (C-SVC, RBF kernel, default parameters). The C training time is 1.5 to
+2.0 s. One thread, nice 19, one warm-up run and ten timed runs in rotating
+order. A pair is timed only when both programs write the same model text and
+the same predictions. Peak memory is the maximum resident set of the process.
+A ratio below `1.0` means Rust used less time or memory.
+
+| Classes | Train time | Train memory | Predict time | Predict memory |
+|---:|---:|---:|---:|---:|
+| 3 | `0.909` | `1.009` | `1.193` | `1.000` |
+| 6 | `0.878` | `0.996` | `1.134` | `1.000` |
+| 10 | `0.885` | `0.966` | `1.167` | `0.999` |
+
+Measured on 2026-12-25 (AMD Ryzen 9 9900X, rustc 1.101.0, gcc 16.2.1). A second
+full run on the same sizes gave every time ratio within 10 percent of the
+first. No pair has Rust above 2.0 times the C time or above 1.5 times the C
+peak memory. Prediction is the slowest relative operation, at 1.13 to 1.19
+times C. The numbers are in
+[`reference/speed_memory.json`](reference/speed_memory.json).
+
 ## Parity Status
 
 The [full-precision report](parity/parity_ulp.json) compares 392 trained models

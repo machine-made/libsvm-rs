@@ -1,0 +1,100 @@
+{
+  "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+  "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "gcc": "gcc (GCC) 16.2.1 20260810",
+  "kernel": "rbf (-t 2), C-SVC (-s 0), default cost, gamma and cache size",
+  "method": "1 warm-up and 10 timed runs, rotating order, one thread, nice 19",
+  "sets": [
+    {
+      "classes": 3,
+      "rows": 8000,
+      "features": 16,
+      "model_bytes": 1443562,
+      "train": {
+        "c": {
+          "median_seconds": 1.4976,
+          "median_peak_mib": 104.36
+        },
+        "rust": {
+          "median_seconds": 1.3607,
+          "median_peak_mib": 105.29
+        },
+        "time_ratio": 0.9086,
+        "memory_ratio": 1.0089
+      },
+      "predict": {
+        "c": {
+          "median_seconds": 0.624,
+          "median_peak_mib": 13.12
+        },
+        "rust": {
+          "median_seconds": 0.7446,
+          "median_peak_mib": 13.12
+        },
+        "time_ratio": 1.1933,
+        "memory_ratio": 1.0
+      }
+    },
+    {
+      "classes": 6,
+      "rows": 8000,
+      "features": 16,
+      "model_bytes": 1910950,
+      "train": {
+        "c": {
+          "median_seconds": 1.9052,
+          "median_peak_mib": 32.88
+        },
+        "rust": {
+          "median_seconds": 1.6724,
+          "median_peak_mib": 32.74
+        },
+        "time_ratio": 0.8778,
+        "memory_ratio": 0.9957
+      },
+      "predict": {
+        "c": {
+          "median_seconds": 0.7905,
+          "median_peak_mib": 13.12
+        },
+        "rust": {
+          "median_seconds": 0.8965,
+          "median_peak_mib": 13.12
+        },
+        "time_ratio": 1.1341,
+        "memory_ratio": 1.0
+      }
+    },
+    {
+      "classes": 10,
+      "rows": 8000,
+      "features": 16,
+      "model_bytes": 2551184,
+      "train": {
+        "c": {
+          "median_seconds": 2.0293,
+          "median_peak_mib": 16.09
+        },
+        "rust": {
+          "median_seconds": 1.7964,
+          "median_peak_mib": 15.54
+        },
+        "time_ratio": 0.8852,
+        "memory_ratio": 0.9658
+      },
+      "predict": {
+        "c": {
+          "median_seconds": 0.8721,
+          "median_peak_mib": 13.12
+        },
+        "rust": {
+          "median_seconds": 1.0176,
+          "median_peak_mib": 13.11
+        },
+        "time_ratio": 1.1668,
+        "memory_ratio": 0.9992
+      }
+    }
+  ],
+  "stage_b_follow_ups": []
+}

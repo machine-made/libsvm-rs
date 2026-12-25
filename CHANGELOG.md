@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `scripts/speed_memory.py` and `reference/speed_memory.json`, which record train and predict time and peak memory of the Rust tools against C LIBSVM on multiclass sets of 8000 rows
 - Added `Debug` for `Kernel`, `Cache`, `SvcQ`, `OneClassQ` and `SvrQ`
 - Changed the minimum Rust version from 1.85 to 1.88
 
