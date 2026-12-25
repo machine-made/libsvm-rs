@@ -954,12 +954,12 @@ impl<'a> Solver<'a> {
 
     /// Tell whether one row leaves the active set.
     fn be_shrunk_standard(y_i: i8, g_i: f64, status: AlphaStatus, gmax1: f64, gmax2: f64) -> bool {
-        if status == AlphaStatus::UpperBound {
-            if y_i == 1 { -g_i > gmax1 } else { -g_i > gmax2 }
-        } else if status == AlphaStatus::LowerBound {
-            if y_i == 1 { g_i > gmax2 } else { g_i > gmax1 }
-        } else {
-            false
+        match status {
+            AlphaStatus::UpperBound if y_i == 1 => -g_i > gmax1,
+            AlphaStatus::UpperBound => -g_i > gmax2,
+            AlphaStatus::LowerBound if y_i == 1 => g_i > gmax2,
+            AlphaStatus::LowerBound => g_i > gmax1,
+            AlphaStatus::Free => false,
         }
     }
 
@@ -1047,12 +1047,12 @@ impl<'a> Solver<'a> {
         gmax3: f64,
         gmax4: f64,
     ) -> bool {
-        if status == AlphaStatus::UpperBound {
-            if y_i == 1 { -g_i > gmax1 } else { -g_i > gmax4 }
-        } else if status == AlphaStatus::LowerBound {
-            if y_i == 1 { g_i > gmax2 } else { g_i > gmax3 }
-        } else {
-            false
+        match status {
+            AlphaStatus::UpperBound if y_i == 1 => -g_i > gmax1,
+            AlphaStatus::UpperBound => -g_i > gmax4,
+            AlphaStatus::LowerBound if y_i == 1 => g_i > gmax2,
+            AlphaStatus::LowerBound => g_i > gmax3,
+            AlphaStatus::Free => false,
         }
     }
 

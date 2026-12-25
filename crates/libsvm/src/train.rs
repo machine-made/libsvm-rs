@@ -381,15 +381,12 @@ fn svm_train_one(
         .iter()
         .zip(labels)
         .filter(|&(a, &label)| {
-            if a.abs() > 0.0 {
-                if label > 0.0 {
-                    a.abs() >= si.upper_bound_p
-                } else {
-                    a.abs() >= si.upper_bound_n
-                }
+            let bound = if label > 0.0 {
+                si.upper_bound_p
             } else {
-                false
-            }
+                si.upper_bound_n
+            };
+            a.abs() > 0.0 && a.abs() >= bound
         })
         .count();
     crate::info(&format!("nSV = {n_sv}, nBSV = {n_bsv}\n"));
