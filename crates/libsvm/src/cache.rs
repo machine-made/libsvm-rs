@@ -378,6 +378,8 @@ mod tests {
     #[test]
     fn only_a_finished_fill_counts_as_cached() {
         let mut cache = Cache::new(2, 1024);
+        // The comparisons are exact, with a tolerance of zero: the cache stores these values and
+        // never computes with them.
         let row = cache.get_filled(0, 2, |part, _| part.fill(1.0));
         assert_eq!(row, [1.0, 1.0]);
 

@@ -656,6 +656,7 @@ mod tests {
             // The third row does not exist, so the call panics while it fills the column.
             let call = std::panic::AssertUnwindSafe(|| q.get_q(0, 3).len());
             assert!(std::panic::catch_unwind(call).is_err());
+            // Exact, with a tolerance of zero: products of small whole numbers have no rounding.
             assert_eq!(q.get_q(0, 2), column);
         }
     }
