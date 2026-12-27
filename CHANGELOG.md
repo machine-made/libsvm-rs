@@ -4,6 +4,7 @@
 
 - Added `Debug` for `Kernel`, `Cache`, `SvcQ`, `OneClassQ` and `SvrQ`
 - Added parallel training to the `rayon` feature: several threads compute one large kernel column, and the model stays the same in every bit; a small column stays on one thread and does not start the global thread pool
+- Fixed `SvcQ` and `OneClassQ` returning zeros for a column after a caught panic in `get_q`, for example for a length above the number of rows; the column is now computed again
 - Improved the speed of training and prediction, because the kernel loops make fewer checks; results stay the same in every bit
 - Improved the memory use of loaded rows, which no longer keep spare room
 - Changed the minimum Rust version from 1.85 to 1.88
