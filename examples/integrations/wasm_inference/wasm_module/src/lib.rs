@@ -1,9 +1,10 @@
+// SPDX-License-Identifier: BSD-3-Clause
 #![forbid(unsafe_code)]
 
 use libsvm_rs::io::load_problem_from_reader;
 use libsvm_rs::predict::predict;
 use libsvm_rs::train::svm_train;
-use libsvm_rs::{set_quiet, KernelType, SvmModel, SvmParameter, SvmProblem, SvmType};
+use libsvm_rs::{KernelType, SvmModel, SvmParameter, SvmProblem, SvmType, set_quiet};
 use serde::Serialize;
 use std::io::{BufReader, Cursor};
 use wasm_bindgen::prelude::*;

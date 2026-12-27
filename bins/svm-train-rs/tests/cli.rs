@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Check svm-train command-line flags.
 
 #![expect(clippy::unwrap_used, reason = "Tests unwrap a known-valid result")]
@@ -368,4 +369,53 @@ fn progress_goes_to_stdout_and_quiet_keeps_warnings() {
         assert_eq!(String::from_utf8_lossy(&output.stderr), warning);
     }
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// The write end of a pipe that nothing reads any more, so every write to it fails.
+#[cfg(unix)]
+fn closed_pipe() -> std::process::Stdio {
+    let mut reader = Command::new("true")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pipe = reader.stdin.take().unwrap();
+    reader.wait().unwrap();
+    pipe.into()
+}
+
+/// The weight of a missing class gives a warning, so the tool writes to both outputs.
+#[cfg(unix)]
+#[test]
+fn closed_outputs_keep_the_model() {
+    let model_path = unique_tmp_dir("svm-train-closed").join("model");
+    let status = Command::new(bin_path())
+        .args(["-w777", "2"])
+        .arg(data_file("heart_scale"))
+        .arg(&model_path)
+        .stdout(closed_pipe())
+        .stderr(closed_pipe())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(0));
+    assert!(fs::read_to_string(model_path).unwrap().contains("total_sv"));
+}
+
+/// Cross-validation writes no file, so the printed result is all there is.
+#[cfg(unix)]
+#[test]
+fn lost_cross_validation_result_is_an_error() {
+    for svm_type in ["0", "3"] {
+        let output = Command::new(bin_path())
+            .args(["-q", "-v", "2", "-s", svm_type])
+            .arg(data_file("heart_scale"))
+            .stdout(closed_pipe())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.starts_with("can't write the cross-validation result: "),
+            "{stderr}"
+        );
+    }
 }

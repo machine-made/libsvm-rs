@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Error types returned by `libsvm-rs`.
 //!
 //! Loader errors are part of the crate's untrusted-input boundary. Problem

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Check serde round-trips for models and LIBSVM type codes.
 
 #![cfg(feature = "serde")]

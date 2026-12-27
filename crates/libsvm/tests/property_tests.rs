@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Property-based tests for libsvm-rs using proptest.
 //!
 //! These tests verify core invariants:

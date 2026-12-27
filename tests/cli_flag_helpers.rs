@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 pub(crate) fn xorshift64star(state: &mut u64) -> u64 {
     let mut x = *state;
     x ^= x << 13;

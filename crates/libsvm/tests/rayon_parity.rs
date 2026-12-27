@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Check serial and rayon cross-validation stay bit-identical.
 
 #![expect(clippy::unwrap_used, reason = "Tests unwrap a known-valid result")]

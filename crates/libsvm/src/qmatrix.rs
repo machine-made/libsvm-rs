@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Q matrix implementations for the SMO solver.
 //!
 //! The Q matrix encodes the quadratic form in the SVM dual problem:
@@ -26,51 +27,58 @@ fn rows_per_worker(rows: usize, visits_per_row: usize, workers: usize) -> Option
     (share < rows).then_some(share)
 }
 
-/// Compute the tail of column `i`, which begins at row `start`, with `fill`.
+/// Compute the tail of column `i`, which begins at row `start`, on several threads.
 ///
-/// `fill` gets a part of the tail and the row where the part begins. With the `rayon` feature,
-/// several workers share a large tail. Each entry depends on its own row only, so the split
-/// cannot change a bit.
-#[cfg_attr(
-    not(feature = "rayon"),
-    expect(
-        unused_variables,
-        reason = "only the parallel split needs the column cost"
-    )
-)]
-#[cfg_attr(
-    feature = "rayon",
-    expect(
-        clippy::arithmetic_side_effects,
-        reason = "each part begins inside the column, so its row number fits"
-    )
-)]
-fn fill_tail(
+/// `fill` gets a part of the tail and the row where the part begins. Each entry depends on its own
+/// row only, so the split cannot change a bit.
+///
+/// The return value is `false` when one thread computes the tail faster. The tail then stays as it
+/// is, and the caller fills it with the same code as a build without the `rayon` feature.
+#[cfg(feature = "rayon")]
+fn fill_on_threads(
     tail: &mut [Qfloat],
     start: usize,
     i: usize,
     kernel: &Kernel<'_>,
     fill: impl Fn(&mut [Qfloat], usize) + Sync,
+) -> bool {
+    let workers = if crate::inside_parallel_fold() {
+        1
+    } else {
+        rayon::current_num_threads()
+    };
+    let Some(share) = rows_per_worker(tail.len(), kernel.visits_per_row(i), workers) else {
+        return false;
+    };
+    split(tail, start, share, fill);
+    true
+}
+
+/// Fill each part of `share` rows on a worker. A function of its own keeps this code out of the
+/// path that small columns take.
+#[cfg(feature = "rayon")]
+#[inline(never)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "each part begins inside the column, so its row number fits"
+)]
+fn split(
+    tail: &mut [Qfloat],
+    start: usize,
+    share: usize,
+    fill: impl Fn(&mut [Qfloat], usize) + Sync,
 ) {
-    #[cfg(feature = "rayon")]
-    {
-        let workers = if crate::inside_parallel_fold() {
-            1
-        } else {
-            rayon::current_num_threads()
-        };
-        if let Some(share) = rows_per_worker(tail.len(), kernel.visits_per_row(i), workers) {
-            tail.par_chunks_mut(share)
-                .enumerate()
-                .for_each(|(k, part)| fill(part, start + k * share));
-            return;
-        }
-    }
-    fill(tail, start);
+    tail.par_chunks_mut(share)
+        .enumerate()
+        .for_each(|(k, part)| fill(part, start + k * share));
 }
 
 /// Fill a part of a label-scaled kernel column, from row `start`.
-#[inline]
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "with the rayon feature a second caller would turn this into a call, and small columns would take longer"
+)]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "C truncates the same values at these points"
@@ -106,7 +114,11 @@ fn fill_labeled(part: &mut [Qfloat], start: usize, i: usize, y: &[i8], kernel: &
 }
 
 /// Fill a part of a plain kernel column, from row `start`.
-#[inline]
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "with the rayon feature a second caller would turn this into a call, and small columns would take longer"
+)]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "C truncates the same values at these points"
@@ -235,6 +247,7 @@ pub trait QMatrix {
 /// assert_eq!(q.get_q(0, 2), &[4.0_f32, -6.0_f32]);
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
+#[derive(Debug)]
 pub struct SvcQ<'a> {
     kernel: Kernel<'a>,
     cache: Cache,
@@ -301,9 +314,14 @@ impl QMatrix for SvcQ<'_> {
         let (data, start) = self.cache.get_data(i, len);
         if start < len {
             let (kernel, y) = (&self.kernel, &self.y);
-            fill_tail(&mut data[start..len], start, i, kernel, |part, first| {
+            let tail = &mut data[start..len];
+            #[cfg(feature = "rayon")]
+            if fill_on_threads(tail, start, i, kernel, |part, first| {
                 fill_labeled(part, first, i, y, kernel);
-            });
+            }) {
+                return &data[..len];
+            }
+            fill_labeled(tail, start, i, y, kernel);
         }
         &data[..len]
     }
@@ -343,6 +361,7 @@ impl QMatrix for SvcQ<'_> {
 /// assert_eq!(q.get_q(0, 2), &[4.0_f32, 6.0_f32]);
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
+#[derive(Debug)]
 pub struct OneClassQ<'a> {
     kernel: Kernel<'a>,
     cache: Cache,
@@ -398,9 +417,14 @@ impl QMatrix for OneClassQ<'_> {
         let (data, start) = self.cache.get_data(i, len);
         if start < len {
             let kernel = &self.kernel;
-            fill_tail(&mut data[start..len], start, i, kernel, |part, first| {
+            let tail = &mut data[start..len];
+            #[cfg(feature = "rayon")]
+            if fill_on_threads(tail, start, i, kernel, |part, first| {
                 fill_plain(part, first, i, kernel);
-            });
+            }) {
+                return &data[..len];
+            }
+            fill_plain(tail, start, i, kernel);
         }
         &data[..len]
     }
@@ -442,6 +466,7 @@ impl QMatrix for OneClassQ<'_> {
 /// assert_eq!(q.get_qd().len(), 4); // Two dual variables per input row.
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
+#[derive(Debug)]
 pub struct SvrQ<'a> {
     kernel: Kernel<'a>,
     cache: Cache,
@@ -548,9 +573,16 @@ impl QMatrix for SvrQ<'_> {
         let (data, start) = self.cache.get_data(real_i, n);
         if start < n {
             let kernel = &self.kernel;
-            fill_tail(&mut data[start..n], start, real_i, kernel, |part, first| {
+            let tail = &mut data[start..n];
+            #[cfg(feature = "rayon")]
+            let done = fill_on_threads(tail, start, real_i, kernel, |part, first| {
                 fill_plain(part, first, real_i, kernel);
             });
+            #[cfg(not(feature = "rayon"))]
+            let done = false;
+            if !done {
+                fill_plain(tail, start, real_i, kernel);
+            }
         }
 
         // Each stored index stays below `n`.

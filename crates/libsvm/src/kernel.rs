@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Kernel functions matching the original LIBSVM.
 //!
 //! Provides both:
@@ -42,7 +43,6 @@ pub fn powi(base: f64, times: i32) -> f64 {
 /// Sparse dot product of two sorted-by-index node slices.
 ///
 /// This is the merge-based O(n+m) algorithm from LIBSVM.
-/// The loop checks each cursor before it indexes.
 /// The call does not panic.
 ///
 /// # Example
@@ -60,33 +60,36 @@ pub fn powi(base: f64, times: i32) -> f64 {
     clippy::comparison_chain,
     reason = "Keep the C branch order for comparison with the original"
 )]
-#[expect(
-    clippy::indexing_slicing,
-    reason = "the loop checks ix against x_len and iy against y_len"
-)]
-#[expect(
-    clippy::arithmetic_side_effects,
-    reason = "each cursor stays below its slice length, so adding 1 cannot overflow"
-)]
 pub fn dot(x: &[SvmNode], y: &[SvmNode]) -> f64 {
+    let (mut xs, mut ys) = (x.iter(), y.iter());
     let mut sum = 0.0;
-    let mut ix = 0;
-    let mut iy = 0;
-    let x_len = x.len();
-    let y_len = y.len();
-    while ix < x_len && iy < y_len {
-        let (x_node, y_node) = (&x[ix], &y[iy]);
-        if x_node.index == y_node.index {
-            sum += x_node.value * y_node.value;
-            ix += 1;
-            iy += 1;
-        } else if x_node.index > y_node.index {
-            iy += 1;
+    let (Some(mut a), Some(mut b)) = (xs.next(), ys.next()) else {
+        return sum;
+    };
+    loop {
+        if a.index == b.index {
+            sum += a.value * b.value;
+            let (Some(next_a), Some(next_b)) = (xs.next(), ys.next()) else {
+                return sum;
+            };
+            (a, b) = (next_a, next_b);
+        } else if a.index > b.index {
+            let Some(next) = ys.next() else {
+                return sum;
+            };
+            b = next;
         } else {
-            ix += 1;
+            let Some(next) = xs.next() else {
+                return sum;
+            };
+            a = next;
         }
     }
-    sum
+}
+
+/// Add the square of each node in `rest`.
+fn add_squares(sum: f64, rest: std::slice::Iter<'_, SvmNode>) -> f64 {
+    rest.fold(sum, |sum, node| sum + node.value * node.value)
 }
 
 /// Squared Euclidean distance for sparse vectors (used by RBF `k_function`).
@@ -99,44 +102,57 @@ pub fn dot(x: &[SvmNode], y: &[SvmNode]) -> f64 {
 )]
 #[expect(
     clippy::indexing_slicing,
-    reason = "each loop checks its cursor against the slice length"
+    reason = "the count of equal indices is at most the length of either row"
 )]
 #[expect(
     clippy::arithmetic_side_effects,
-    reason = "each cursor stays below its slice length, so adding 1 cannot overflow"
+    reason = "the count of equal indices stays below the row length, so adding 1 cannot overflow"
 )]
 fn sparse_sq_dist(x: &[SvmNode], y: &[SvmNode]) -> f64 {
     let mut sum = 0.0;
-    let mut ix = 0;
-    let mut iy = 0;
-    let x_len = x.len();
-    let y_len = y.len();
-    while ix < x_len && iy < y_len {
-        let (x_node, y_node) = (&x[ix], &y[iy]);
-        if x_node.index == y_node.index {
-            let d = x_node.value - y_node.value;
-            sum += d * d;
-            ix += 1;
-            iy += 1;
-        } else if x_node.index > y_node.index {
-            sum += y_node.value * y_node.value;
-            iy += 1;
+    // Rows without gaps end here. One counter for both rows is faster than two cursors.
+    let mut same = 0;
+    for (a, b) in x.iter().zip(y) {
+        if a.index != b.index {
+            break;
+        }
+        let diff = a.value - b.value;
+        sum += diff * diff;
+        same += 1;
+    }
+    let (mut xs, mut ys) = (x[same..].iter(), y[same..].iter());
+    let Some(mut a) = xs.next() else {
+        return add_squares(sum, ys);
+    };
+    let Some(mut b) = ys.next() else {
+        return add_squares(sum + a.value * a.value, xs);
+    };
+    loop {
+        if a.index == b.index {
+            let diff = a.value - b.value;
+            sum += diff * diff;
+            let Some(next_a) = xs.next() else {
+                return add_squares(sum, ys);
+            };
+            a = next_a;
+            let Some(next_b) = ys.next() else {
+                return add_squares(sum + a.value * a.value, xs);
+            };
+            b = next_b;
+        } else if a.index > b.index {
+            sum += b.value * b.value;
+            let Some(next_b) = ys.next() else {
+                return add_squares(sum + a.value * a.value, xs);
+            };
+            b = next_b;
         } else {
-            sum += x_node.value * x_node.value;
-            ix += 1;
+            sum += a.value * a.value;
+            let Some(next_a) = xs.next() else {
+                return add_squares(sum + b.value * b.value, ys);
+            };
+            a = next_a;
         }
     }
-    while ix < x_len {
-        let value = x[ix].value;
-        sum += value * value;
-        ix += 1;
-    }
-    while iy < y_len {
-        let value = y[iy].value;
-        sum += value * value;
-        iy += 1;
-    }
-    sum
 }
 
 // ─── Standalone kernel evaluation ───────────────────────────────────
@@ -214,6 +230,7 @@ pub fn k_function(x: &[SvmNode], y: &[SvmNode], param: &SvmParameter) -> f64 {
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
 #[expect(clippy::struct_field_names, reason = "Keep the C kernel field names")]
+#[derive(Debug)]
 pub struct Kernel<'a> {
     x: Vec<&'a [SvmNode]>,
     x_square: Option<Vec<f64>>,
@@ -420,6 +437,66 @@ mod tests {
         assert!((dot(&x, &y) - 22.0).abs() < 1e-15);
     }
 
+    /// The two-cursor loops of the C code, which both functions must equal in every bit.
+    fn c_loops(x: &[SvmNode], y: &[SvmNode]) -> (f64, f64) {
+        let (mut product, mut distance) = (0.0, 0.0);
+        let (mut xs, mut ys) = (x.iter().peekable(), y.iter().peekable());
+        loop {
+            let (a, b) = match (xs.peek(), ys.peek()) {
+                (Some(a), Some(b)) if a.index == b.index => (xs.next(), ys.next()),
+                (Some(a), Some(b)) if a.index > b.index => (None, ys.next()),
+                (Some(_), _) => (xs.next(), None),
+                (None, Some(_)) => (None, ys.next()),
+                (None, None) => return (product, distance),
+            };
+            let diff = match (a, b) {
+                (Some(a), Some(b)) => {
+                    product += a.value * b.value;
+                    a.value - b.value
+                }
+                (one, other) => one.or(other).map_or(0.0, |node| node.value),
+            };
+            distance += diff * diff;
+        }
+    }
+
+    #[test]
+    fn dot_and_distance_equal_the_c_loops_in_every_bit() {
+        let mut state = 7_u64;
+        let mut draw = |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) % below
+        };
+        // The gaps of the first row, the gaps of the second row and the rows before the first gap.
+        for (gaps_x, gaps_y, dense) in [(0, 0, 0), (5, 0, 0), (0, 5, 0), (5, 5, 0), (5, 5, 8)] {
+            for _ in 0..200 {
+                let (mut x, mut y) = (Vec::new(), Vec::new());
+                let len = i32::try_from(draw(40)).unwrap_or(0);
+                for index in 1..=len {
+                    for (row, gaps) in [(&mut x, gaps_x), (&mut y, gaps_y)] {
+                        if index <= dense || draw(10) >= gaps {
+                            let value = f64::from(u32::try_from(draw(1 << 30)).unwrap_or(0)).sin();
+                            row.push(SvmNode { index, value });
+                        }
+                    }
+                }
+                let (product, distance) = c_loops(&x, &y);
+                assert_eq!(dot(&x, &y).to_bits(), product.to_bits());
+                assert_eq!(sparse_sq_dist(&x, &y).to_bits(), distance.to_bits());
+                y.truncate(y.len() / 2);
+                let (product, distance) = c_loops(&x, &y);
+                assert_eq!(dot(&x, &y).to_bits(), product.to_bits());
+                assert_eq!(sparse_sq_dist(&x, &y).to_bits(), distance.to_bits());
+                assert_eq!(
+                    sparse_sq_dist(&y, &x).to_bits(),
+                    c_loops(&y, &x).1.to_bits()
+                );
+            }
+        }
+    }
+
     #[test]
     fn dot_disjoint() {
         let x = make_nodes(&[(1, 1.0), (3, 2.0)]);
@@ -562,5 +639,19 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(k_function(&x, &y, &param), 0.0);
+    }
+
+    #[cfg(feature = "rayon")]
+    #[test]
+    fn visits_grow_with_the_row_unless_the_kernel_is_a_table() {
+        let rows = vec![make_nodes(&[(0, 1.0), (1, 2.0), (2, 3.0)])];
+        for (kernel_type, visits) in [(KernelType::Precomputed, 1), (KernelType::Rbf, 11)] {
+            let param = SvmParameter {
+                kernel_type,
+                gamma: 1.0,
+                ..SvmParameter::default()
+            };
+            assert_eq!(Kernel::new(&rows, &param).visits_per_row(0), visits);
+        }
     }
 }

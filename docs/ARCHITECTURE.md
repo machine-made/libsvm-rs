@@ -361,5 +361,5 @@ Float formatting uses `%.17g`-equivalent precision for model files (ensuring rou
 - **Alpha comparison**: `alpha[i].abs() > 0.0` for SV detection (exact zero check, matching C++)
 - **Class label cast**: `labels[i] as i32` matches C's `(int)prob->y[i]` truncation behavior
 - **Float formatting**: `Gfmt` struct produces identical output to C's `printf("%g", x)` for all tested values
-- **Target**: no difference in any bit on Linux x86-64 with a C reference built without fused multiply-add, and numerical equivalence elsewhere. The differential suite accepts non-probability outputs within relative `1.5e-5` and absolute `1e-8` of upstream; [`reference/tolerance_policy.md`](../reference/tolerance_policy.md) lists every tolerance and warning rule
+- **Target**: no difference in any bit of the measured cases on Linux x86-64 with a C reference built without fused multiply-add, and numerical equivalence elsewhere. The differential suite accepts non-probability outputs within relative `1.5e-5` and absolute `1e-8` of upstream; [`reference/tolerance_policy.md`](../reference/tolerance_policy.md) lists every tolerance and warning rule
 - **Known sources of drift**: floating-point accumulation order differences between compilers, shrinking heuristic timing, and gradient reconstruction precision

@@ -9,33 +9,17 @@ Send all changes as pull requests. Do not push to `main`.
 ## Gates
 
 Each pull request must pass these gates.
-Run the commands on your machine before you open the pull request, because the
-CI does not run all of them.
+Run them on your machine before you open the pull request.
+The `Check` job on GitHub runs the same `mise run check`.
 
 ```
-# CI MSRV job
-cargo +1.85.0 build --locked --all-features
-
-python3 scripts/check_rules.py .
-cargo fmt --all -- --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
-
-# Build C reference tools
-make -C vendor/libsvm
-
-cargo test --locked --all-features
-cargo test --locked --no-default-features
-cargo test --locked --features rayon
-cargo test --doc --all-features
-RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
-cargo deny --locked check
-
-cargo build --release --locked -p svm-train-rs -p svm-predict-rs -p svm-scale-rs
-bash scripts/compare_references.sh
-python3 scripts/compare_tool_bytes.py --cases 200
+mise run check
+cargo +1.88.0 build --locked --all-features   # minimum Rust version
 ```
 
-Run quick parity with `DIFF_SCOPE=quick PARITY_REPORT=.tmp/parity_quick.json bash scripts/parity_ulp.sh`; the full run of every case is the command listed below.
+[mise](https://mise.jdx.dev) installs cargo-nextest and cargo-deny in the versions that `mise.toml` names, and `mise.toml` lists every command of the check.
+It needs a C++ compiler, `make`, Python 3 and `objdump`, and it covers formatting, lints, tests, documentation, licences, the reference comparison and the quick parity run.
+The full parity run of every case is the command listed below.
 
 ## Heavy checks
 

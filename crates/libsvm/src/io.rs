@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! I/O routines for LIBSVM problem and model files.
 //!
 //! The file formats match the original LIBSVM text formats for cross-tool
@@ -505,6 +506,7 @@ pub fn load_problem_from_reader_with_options(
 ) -> Result<SvmProblem, SvmError> {
     let mut labels = Vec::new();
     let mut instances = Vec::new();
+    let mut nodes: Vec<SvmNode> = Vec::new();
     let mut bytes_read: u64 = 0;
     let mut line_idx: usize = 0;
 
@@ -545,7 +547,7 @@ pub fn load_problem_from_reader_with_options(
         }
 
         // Parse features (must be in ascending index order).
-        let mut nodes = Vec::new();
+        nodes.clear();
         let mut prev_index: i32 = 0;
         for token in parts {
             let (idx_str, val_str) = token.split_once(':').ok_or_else(|| SvmError::ParseError {
@@ -578,7 +580,8 @@ pub fn load_problem_from_reader_with_options(
         }
 
         labels.push(label);
-        instances.push(nodes);
+        // A clone takes only the memory that the row needs. A pushed vector keeps spare room.
+        instances.push(nodes.clone());
     }
 
     Ok(SvmProblem { labels, instances })
@@ -1120,6 +1123,7 @@ pub fn load_model_from_reader_with_options(
     let m = coefficient_row_count(nr_class)?;
     let mut sv_coef: Vec<Vec<f64>> = (0..m).map(|_| Vec::new()).collect();
     let mut sv: Vec<Vec<SvmNode>> = Vec::new();
+    let mut nodes: Vec<SvmNode> = Vec::new();
 
     while sv.len() < total_sv {
         let raw = read_line_capped(
@@ -1162,7 +1166,7 @@ pub fn load_model_from_reader_with_options(
 
         // Remaining tokens are index:value pairs (ascending index order, same
         // invariant as the problem-file parser).
-        let mut nodes = Vec::new();
+        nodes.clear();
         let mut prev_index: i32 = 0;
         for token in parts {
             let (idx_str, val_str) = token.split_once(':').ok_or_else(|| {
@@ -1194,7 +1198,8 @@ pub fn load_model_from_reader_with_options(
         if param.kernel_type == KernelType::Precomputed {
             validate_precomputed_row(&nodes, line_num, "support vector")?;
         }
-        sv.push(nodes);
+        // A clone takes only the memory that the row needs. A pushed vector keeps spare room.
+        sv.push(nodes.clone());
     }
 
     // A single class has no value after the keywords, so the two keywords are the only record.
@@ -2758,6 +2763,32 @@ SV\n\
             msg.contains("rho must be finite"),
             "unexpected error: {msg}"
         );
+    }
+
+    /// Nu-SVC training on classes with the same rows finds a margin of zero.
+    /// The model is saved as in C, and the loader refuses it on purpose.
+    #[test]
+    fn nu_svc_model_with_zero_margin_saves_but_does_not_load() {
+        let row = vec![SvmNode {
+            index: 1,
+            value: 1.0,
+        }];
+        let problem = SvmProblem {
+            labels: vec![1.0, -1.0],
+            instances: vec![row.clone(), row],
+        };
+        let param = SvmParameter {
+            svm_type: SvmType::NuSvc,
+            kernel_type: KernelType::Linear,
+            ..SvmParameter::default()
+        };
+        let model = crate::train::svm_train(&problem, &param);
+        assert!(model.rho.iter().all(|rho| rho.is_nan()), "{:?}", model.rho);
+
+        let mut saved = Vec::new();
+        save_model_to_writer(&mut saved, &model).unwrap();
+        let message = load_model_from_reader(&saved[..]).unwrap_err().to_string();
+        assert!(message.contains("rho must be finite"), "{message}");
     }
 
     /// A model with `1:nan` in an SV feature must fail with a `ParseError`.

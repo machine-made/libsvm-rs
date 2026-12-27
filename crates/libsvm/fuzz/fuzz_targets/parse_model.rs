@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 use std::io::Cursor;

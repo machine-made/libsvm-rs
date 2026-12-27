@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! Check svm-scale command-line flags.
 
 #![expect(clippy::unwrap_used, reason = "Tests unwrap a known-valid result")]
@@ -173,6 +174,22 @@ fn negative_feature_index_returns_error_instead_of_panicking() {
     assert!(
         stderr.contains("feature index -1 out of valid range [1, 10000000]"),
         "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn feature_index_limit_is_the_largest_index_that_works() {
+    let dir = unique_tmp_dir("svm-scale-limit");
+    fs::write(dir.join("last"), "1 10000000:1\n2 10000000:3\n").unwrap();
+    let (stdout, _) = scale(&dir, &["last"]);
+    assert_eq!(stdout, "1 10000000:-1 \n2 10000000:1 \n");
+
+    let output = scale_text("svm-scale-over-limit", "1 10000001:1\n");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("feature index 10000001 exceeds limit (10000000)"),
+        "{stderr}"
     );
 }
 
@@ -370,17 +387,144 @@ fn damaged_parameter_file_stops_the_program() {
     }
 }
 
+/// The write end of a pipe that nothing reads any more, so every write to it fails.
+#[cfg(unix)]
+fn closed_pipe() -> std::process::Stdio {
+    let mut reader = Command::new("true")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pipe = reader.stdin.take().unwrap();
+    reader.wait().unwrap();
+    pipe.into()
+}
+
 #[cfg(unix)]
 #[test]
 fn closed_output_pipe_does_not_panic() {
-    use std::process::Stdio;
-    let mut child = Command::new(bin_path())
+    let output = Command::new(bin_path())
         .arg(data_file("housing_scale"))
+        .stdout(closed_pipe())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
+}
+
+/// The tool reads the data file three times. Each read gets its own pipe, so that
+/// only the last one sees the damaged row.
+#[cfg(unix)]
+#[test]
+fn rows_before_a_late_error_are_written() {
+    use std::io::Write;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let dir = unique_tmp_dir("svm-scale-late");
+    let pipes = [dir.join("data"), dir.join("second"), dir.join("third")];
+    for pipe in &pipes {
+        assert!(Command::new("mkfifo").arg(pipe).status().unwrap().success());
+    }
+    let mut child = Command::new(bin_path())
+        .arg(&pipes[0])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    drop(child.stdout.take());
+    // A tool that stops early never opens the next pipe, and the thread then waits for ever.
+    // Nothing joins the thread, so the test still ends.
+    std::thread::spawn(move || {
+        for (read, text) in ["1 1:1\n2 1:3\n", "1 1:1\n2 1:3\n", "1 1:1\n2 1:x\n"]
+            .into_iter()
+            .enumerate()
+        {
+            // Opening waits for the tool, so the next pipe takes the name while this one is read.
+            let mut writer = fs::OpenOptions::new().write(true).open(&pipes[0]).unwrap();
+            if let Some(next) = pipes.get(read + 1) {
+                fs::rename(next, &pipes[0]).unwrap();
+            }
+            writer.write_all(text.as_bytes()).unwrap();
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            // A killed tool has no exit code, so the check below fails.
+            child.kill().unwrap();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let output = child.wait_with_output().unwrap();
-    assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("invalid value at line 2"), "{stderr}");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "1 1:-1 \n");
+    // Tools that copy the source tree stumble over a named pipe.
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn scale(dir: &Path, args: &[&str]) -> (String, String) {
+    let output = Command::new(bin_path())
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+/// The parameters skip features 2 and 4, and name feature 5, which the data does not have.
+/// The expected text comes from C `svm-scale`.
+#[test]
+fn restore_warns_about_each_unknown_feature_as_c_does() {
+    let dir = unique_tmp_dir("svm-scale-unknown");
+    fs::write(dir.join("params"), "x\n-1 1\n1 0 4\n3 0 2\n5 0 1\n").unwrap();
+    fs::write(dir.join("data"), "1 1:4 2:5 3:2 4:2\n2 1:2 2:3\n").unwrap();
+    let (stdout, stderr) = scale(&dir, &["-r", "params", "data"]);
+    assert_eq!(stdout, "1 1:1 3:1 5:-1 \n2 3:-1 5:-1 \n");
+    assert_eq!(
+        stderr,
+        "WARNING: feature index 2 appeared in file data was not seen in the scaling factor file params. The feature is scaled to 0.\n\
+         WARNING: feature index 4 appeared in file data was not seen in the scaling factor file params. The feature is scaled to 0.\n"
+    );
+}
+
+/// The expected text comes from C `svm-scale`.
+#[test]
+fn more_nonzeros_give_the_counts_of_c() {
+    let dir = unique_tmp_dir("svm-scale-nonzeros");
+    fs::write(dir.join("data"), "1 1:1\n2 2:1\n3 1:3 2:4\n").unwrap();
+    let (stdout, stderr) = scale(&dir, &["data"]);
+    assert_eq!(stdout, "1 1:-0.333333 2:-1 \n2 1:-1 2:-0.5 \n3 1:1 2:1 \n");
+    assert_eq!(
+        stderr,
+        "WARNING: original #nonzeros 4\n       > new      #nonzeros 6\n\
+         If feature values are non-negative and sparse, use -l 0 rather than the default -l -1\n"
+    );
+    let (stdout, stderr) = scale(&dir, &["-l", "0", "data"]);
+    assert_eq!(stdout, "1 1:0.333333 \n2 2:0.25 \n3 1:1 2:1 \n");
+    assert_eq!(stderr, "");
+}
+
+/// The restore file does not name feature 2, which gives a warning.
+#[cfg(unix)]
+#[test]
+fn closed_standard_error_keeps_the_scaled_data() {
+    let dir = unique_tmp_dir("svm-scale-closed");
+    fs::write(dir.join("params"), "x\n-1 1\n1 0 4\n").unwrap();
+    fs::write(dir.join("data"), "1 1:4 2:5\n2 1:0 2:7\n").unwrap();
+    let output = Command::new(bin_path())
+        .args(["-r", "params", "data"])
+        .current_dir(&dir)
+        .stderr(closed_pipe())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "1 1:1 \n2 1:-1 \n"
+    );
 }

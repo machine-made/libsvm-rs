@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/machine-made/libsvm-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/machine-made/libsvm-rs/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/libsvm-rs.svg)](https://crates.io/crates/libsvm-rs)
-[![MSRV](https://img.shields.io/badge/MSRV-1.85-blue.svg)](Cargo.toml)
+[![MSRV](https://img.shields.io/badge/MSRV-1.88-blue.svg)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
 [![Documentation](https://docs.rs/libsvm-rs/badge.svg)](https://docs.rs/libsvm-rs)
 
@@ -10,6 +10,8 @@
 when you want LIBSVM's model and data formats without linking the C/C++ library.
 It covers the same SVM types, kernels, sparse text format, model files, and
 command-line tools as upstream.
+
+**[Try it in your browser](https://teach-a-map.vercel.app):** paint a few pixels of a satellite photo, and `libsvm-rs` learns to sort the rest.
 
 The aim is the same numbers as C LIBSVM. A verification pipeline checks this implementation against a pinned upstream LIBSVM build across
 classification, regression, one-class, probability, and precomputed-kernel
@@ -123,9 +125,12 @@ from a specific dataset, is safe to use for a regulated decision, or is
 cryptographically authentic. Constant-time arithmetic, side-channel resistance,
 sandboxed execution, and model signing are out of scope for this crate. Use
 `LoadOptions::trusted_input()` only for files whose source and size are already
-controlled. The command-line tools `svm-train-rs` and `svm-predict-rs` use it for
-the files that you name, so that they read files of any size, as C does; do not
-pass them files from an untrusted source without a size check.
+controlled.
+
+The command-line tools `svm-train-rs` and `svm-predict-rs` use these options for
+the files that you name. The limits on file size, line length and feature index
+are then off, as in C. Check a file from an untrusted source before you pass it to
+these tools.
 
 To report a vulnerability, follow [`SECURITY.md`](SECURITY.md).
 
@@ -178,10 +183,10 @@ enable an optional feature:
 
 ```toml
 [dependencies]
-libsvm-rs = "0.9.2"
+libsvm-rs = "0.10.0"
 ```
 
-MSRV is Rust `1.85` for all builds.
+MSRV is Rust `1.88` for all builds.
 
 ### CLI tools
 
@@ -448,13 +453,16 @@ python3 examples/common/make_comparison_figure.py --root . --out examples/compar
 
 On Linux x86-64, with the C reference built without fused multiply-add, the
 parity suite finds no difference in any bit: 392 models and 6,388,950 values,
-from model files to decision values and probabilities. Other compilers and
+from the numbers of each trained model to decision values and probabilities.
+One-class probability estimates are not in the suite. Other compilers and
 processors round differently, so the promise there is numerical equivalence
 within the [tolerance policy](reference/tolerance_policy.md).
 
 `scripts/parity_ulp.sh` repeats the measurement, and
 `scripts/compare_tool_bytes.py` compares the text of the command-line tools
-byte for byte on random data.
+byte for byte on random data. It sets aside the few places where the Rust tools
+differ from C on purpose, which the script lists, and the wording of fatal
+errors.
 
 ---
 
@@ -507,9 +515,13 @@ Coverage metrics: 93.24% line coverage, 94.35% function coverage (library crate)
 
 1. Fork the repository
 2. Create a feature branch
-3. Run the test suite: `cargo test --workspace`
+3. Run `mise run check`. [mise](https://mise.jdx.dev) installs cargo-nextest and cargo-deny; [CONTRIBUTING.md](CONTRIBUTING.md) lists the other tools it needs
 4. Run the full differential suite (`DIFF_SCOPE=full python3 scripts/run_differential_suite.py`) on the unchanged and on the changed code on the same machine, and confirm the results match
 5. Submit a pull request
+
+## Other Rust ports
+
+[`minuit2-rs`](https://github.com/machine-made/minuit2-rs) (function minimization), [`liblinear-rs`](https://github.com/machine-made/liblinear-rs) (large linear classifiers), [`osqp-rs`](https://github.com/machine-made/osqp-rs) (convex quadratic programs).
 
 ## License
 
