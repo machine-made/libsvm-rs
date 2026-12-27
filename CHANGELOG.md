@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Added `Debug` for `Kernel`, `Cache`, `SvcQ`, `OneClassQ` and `SvrQ`
+- Improved the speed of training and prediction, because the kernel loops make fewer checks; results stay the same in every bit
+- Improved the memory use of loaded rows, which no longer keep spare room
 - Changed the minimum Rust version from 1.85 to 1.88
 
 ## 0.10.0
