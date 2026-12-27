@@ -411,56 +411,108 @@ fn closed_output_pipe_does_not_panic() {
     assert_eq!(String::from_utf8(output.stderr).unwrap(), "");
 }
 
-/// The tool reads the data file three times. Each read gets its own pipe, so that
-/// only the last one sees the damaged row.
+/// Runs the tool on a file that gives a new text each time the tool opens it.
+/// `args` name the file as `changing`, and the tool must open it once for each text.
 #[cfg(unix)]
-#[test]
-fn rows_before_a_late_error_are_written() {
+fn scale_changing_file(dir: &Path, args: &[&str], texts: &[&'static str]) -> std::process::Output {
     use std::io::Write;
     use std::process::Stdio;
     use std::time::{Duration, Instant};
-    let dir = unique_tmp_dir("svm-scale-late");
-    let pipes = [dir.join("data"), dir.join("second"), dir.join("third")];
+    let name = dir.join("changing");
+    let pipes: Vec<_> = (0..texts.len())
+        .map(|read| dir.join(format!("pipe{read}")))
+        .collect();
     for pipe in &pipes {
         assert!(Command::new("mkfifo").arg(pipe).status().unwrap().success());
     }
+    fs::rename(&pipes[0], &name).unwrap();
     let mut child = Command::new(bin_path())
-        .arg(&pipes[0])
+        .args(args)
+        .current_dir(dir)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     // A tool that stops early never opens the next pipe, and the thread then waits for ever.
     // Nothing joins the thread, so the test still ends.
+    let texts = texts.to_vec();
     std::thread::spawn(move || {
-        for (read, text) in ["1 1:1\n2 1:3\n", "1 1:1\n2 1:3\n", "1 1:1\n2 1:x\n"]
-            .into_iter()
-            .enumerate()
-        {
+        let mut later = pipes.iter().skip(1);
+        for text in texts {
             // Opening waits for the tool, so the next pipe takes the name while this one is read.
-            let mut writer = fs::OpenOptions::new().write(true).open(&pipes[0]).unwrap();
-            if let Some(next) = pipes.get(read + 1) {
-                fs::rename(next, &pipes[0]).unwrap();
+            let mut writer = fs::OpenOptions::new().write(true).open(&name).unwrap();
+            if let Some(next) = later.next() {
+                fs::rename(next, &name).unwrap();
             }
             writer.write_all(text.as_bytes()).unwrap();
         }
     });
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let start = Instant::now();
     while child.try_wait().unwrap().is_none() {
-        if Instant::now() > deadline {
-            // A killed tool has no exit code, so the check below fails.
+        if start.elapsed() > Duration::from_secs(20) {
+            // A killed tool has no exit code, so the check of the caller fails.
             child.kill().unwrap();
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    let output = child.wait_with_output().unwrap();
+    child.wait_with_output().unwrap()
+}
+
+/// C prints each row as it scales it, so an error in a later row keeps the rows before it.
+/// The tool reads the data three times. A new pipe for each read gives each its own text, and
+/// only the last one sees the damaged row.
+#[cfg(unix)]
+#[test]
+fn rows_before_a_late_error_are_written() {
+    let dir = unique_tmp_dir("svm-scale-late");
+    let good = "1 1:1\n2 1:3\n";
+    let output = scale_changing_file(&dir, &["changing"], &[good, good, "1 1:1\n2 1:x\n"]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("invalid value at line 2"), "{stderr}");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "1 1:-1 \n");
     // Tools that copy the source tree stumble over a named pipe.
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// The first read of the parameters sets the array size. Features that appear only in the
+/// second read are outside the arrays, and the tool must ignore them.
+#[cfg(unix)]
+#[test]
+fn features_added_between_two_reads_are_ignored() {
+    let dir = unique_tmp_dir("svm-scale-grown");
+    fs::write(dir.join("data"), "1 1:1\n2 1:4\n").unwrap();
+    let output = scale_changing_file(
+        &dir,
+        &["-r", "changing", "data"],
+        &["x\n-1 1\n1 0 4\n", "x\n-1 1\n1 0 4\n3 0 1\n2 0 1\n"],
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert_eq!(stderr, "");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "1 1:-0.5 \n2 1:1 \n"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// `/dev/full` fails every write, as a full disk does.
+#[cfg(target_os = "linux")]
+#[test]
+fn unwritable_parameter_file_stops_the_program() {
+    let dir = unique_tmp_dir("svm-scale-full");
+    fs::write(dir.join("data"), "1 1:1\n2 1:3\n").unwrap();
+    let output = Command::new(bin_path())
+        .args(["-s", "/dev/full", "data"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("can't write file /dev/full"), "{stderr}");
+    assert_eq!(output.stdout, b"");
 }
 
 fn scale(dir: &Path, args: &[&str]) -> (String, String) {
