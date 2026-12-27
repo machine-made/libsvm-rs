@@ -181,11 +181,13 @@ fn sparse_sq_dist(x: &[SvmNode], y: &[SvmNode]) -> f64 {
     clippy::cast_sign_loss,
     reason = "C converts the same signed values at these points"
 )]
+// Not inlined, because the RBF kernel took up to 7% more time inside the loop of `predict`.
+#[inline(never)]
 pub fn k_function(x: &[SvmNode], y: &[SvmNode], param: &SvmParameter) -> f64 {
     match param.kernel_type {
         KernelType::Linear => dot(x, y),
         KernelType::Polynomial => powi(param.gamma * dot(x, y) + param.coef0, param.degree),
-        KernelType::Rbf => k_from_sq_dist(sparse_sq_dist(x, y), param),
+        KernelType::Rbf => (-param.gamma * sparse_sq_dist(x, y)).exp(),
         KernelType::Sigmoid => (param.gamma * dot(x, y) + param.coef0).tanh(),
         KernelType::Precomputed => {
             // For precomputed kernels, x[y[0].value as index] gives the value.
