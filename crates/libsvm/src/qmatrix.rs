@@ -20,11 +20,21 @@ use rayon::prelude::*;
 const MIN_SHARE: usize = 32_768;
 
 /// Return the rows per worker, or `None` when one thread computes the column faster.
+///
+/// `workers` is called only for a column that is large enough for two shares. Asking rayon for its
+/// number of threads starts its global pool, and a small problem must not do that.
 #[cfg(feature = "rayon")]
-fn rows_per_worker(rows: usize, visits_per_row: usize, workers: usize) -> Option<usize> {
-    let smallest = MIN_SHARE.div_ceil(visits_per_row.max(1));
-    let share = rows.div_ceil(workers.max(1)).max(smallest);
-    (share < rows).then_some(share)
+fn rows_per_worker(
+    rows: usize,
+    visits_per_row: usize,
+    workers: impl FnOnce() -> usize,
+) -> Option<usize> {
+    let shares = rows.saturating_mul(visits_per_row) / MIN_SHARE;
+    if shares < 2 {
+        return None;
+    }
+    let parts = shares.min(workers());
+    (parts >= 2).then(|| rows.div_ceil(parts))
 }
 
 /// Compute the tail of column `i`, which begins at row `start`, on several threads.
@@ -42,10 +52,12 @@ fn fill_on_threads(
     kernel: &Kernel<'_>,
     fill: impl Fn(&mut [Qfloat], usize) + Sync,
 ) -> bool {
-    let workers = if crate::inside_parallel_fold() {
-        1
-    } else {
-        rayon::current_num_threads()
+    let workers = || {
+        if crate::inside_parallel_fold() {
+            1
+        } else {
+            rayon::current_num_threads()
+        }
     };
     let Some(share) = rows_per_worker(tail.len(), kernel.visits_per_row(i), workers) else {
         return false;
@@ -630,12 +642,16 @@ mod tests {
     #[cfg(feature = "rayon")]
     #[test]
     fn only_a_column_with_enough_work_is_split() {
-        // heart_scale: 270 rows of about 13 nodes stay on one thread.
-        assert_eq!(rows_per_worker(270, 21, 4), None);
-        assert_eq!(rows_per_worker(700, 158, 4), Some(208));
-        assert_eq!(rows_per_worker(100_000, 158, 4), Some(25_000));
-        assert_eq!(rows_per_worker(100_000, 158, 1), None);
-        assert_eq!(rows_per_worker(0, 0, 0), None);
+        // heart_scale: 270 rows of about 13 nodes stay on one thread and never ask for workers.
+        assert_eq!(rows_per_worker(270, 21, || unreachable!()), None);
+        assert_eq!(rows_per_worker(0, 0, || unreachable!()), None);
+        // One share and a small rest are not worth a split.
+        assert_eq!(rows_per_worker(209, 158, || unreachable!()), None);
+        assert_eq!(rows_per_worker(415, 158, || 4), Some(208));
+        assert_eq!(rows_per_worker(700, 158, || 4), Some(234));
+        assert_eq!(rows_per_worker(100_000, 158, || 4), Some(25_000));
+        assert_eq!(rows_per_worker(100_000, 158, || 1), None);
+        assert_eq!(rows_per_worker(100_000, 158, || 0), None);
     }
 
     fn copy_prefix(dest: &mut [f32], src: &[f32], n: usize) {

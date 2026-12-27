@@ -1,0 +1,36 @@
+//! With the `rayon` feature, a small training leaves the global thread pool to the application.
+//!
+//! This file has one test, because the pool belongs to the whole process.
+
+#![cfg(feature = "rayon")]
+
+use libsvm_rs::train::svm_train;
+use libsvm_rs::{SvmNode, SvmParameter, SvmProblem};
+
+#[test]
+fn small_training_does_not_start_the_global_pool() {
+    let problem = SvmProblem {
+        labels: vec![-1.0, 1.0],
+        instances: vec![
+            vec![SvmNode {
+                index: 1,
+                value: -1.0,
+            }],
+            vec![SvmNode {
+                index: 1,
+                value: 1.0,
+            }],
+        ],
+    };
+    let param = SvmParameter {
+        gamma: 1.0,
+        ..Default::default()
+    };
+    assert_eq!(svm_train(&problem, &param).sv.len(), 2);
+
+    // This call fails when something has started the pool before.
+    let started = rayon::ThreadPoolBuilder::new()
+        .num_threads(2)
+        .build_global();
+    assert!(started.is_ok(), "{started:?}");
+}
