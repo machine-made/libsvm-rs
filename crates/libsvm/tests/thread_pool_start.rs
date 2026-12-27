@@ -1,5 +1,6 @@
 //! With the `rayon` feature, a small training without probabilities leaves the global
-//! thread pool to the application. Cross-validation and the probability folds always start it.
+//! thread pool to the application. The folds of a cross-validation and of the
+//! probabilities start it.
 //!
 //! This file has one test, because the pool belongs to the whole process.
 

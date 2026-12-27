@@ -46,8 +46,10 @@ struct LruNode {
 pub struct Cache {
     /// Number of data items (rows in the Q matrix).
     l: usize,
-    /// Available budget in Qfloat units.
+    /// Whole budget in Qfloat units.
     size: usize,
+    /// Allocated length of all rows in Qfloat units. A row longer than the budget can exceed it.
+    used: usize,
     /// Per-row cached data. `None` means not cached.
     data: Vec<Option<Vec<Qfloat>>>,
     /// Per-row cached length (how many elements are valid).
@@ -63,6 +65,7 @@ impl std::fmt::Debug for Cache {
         f.debug_struct("Cache")
             .field("l", &self.l)
             .field("size", &self.size)
+            .field("used", &self.used)
             .finish_non_exhaustive()
     }
 }
@@ -115,6 +118,7 @@ impl Cache {
         Cache {
             l,
             size,
+            used: 0,
             data: (0..l).map(|_| None).collect(),
             len: vec![0; l],
             nodes,
@@ -157,14 +161,20 @@ impl Cache {
         self.nodes.get(i).is_some_and(|node| node.prev != NONE)
     }
 
-    /// Free row `i` and return its whole length to the budget, with a tail that was never filled.
+    /// Return the part of the budget that no row uses.
+    #[inline]
+    fn free(&self) -> usize {
+        self.size.saturating_sub(self.used)
+    }
+
+    /// Free row `i` and its whole length in the budget, with a tail that was never filled.
     #[expect(
         clippy::indexing_slicing,
         reason = "the caller passes a listed node, which is a row index"
     )]
     fn drop_row(&mut self, i: usize) {
         let allocated = self.data[i].take().map_or(0, |row| row.len());
-        self.size = self.size.saturating_add(allocated);
+        self.used = self.used.saturating_sub(allocated);
         self.len[i] = 0;
     }
 
@@ -208,17 +218,15 @@ impl Cache {
         let more = request_len.saturating_sub(old_len);
 
         if more > 0 {
-            // A fill that did not finish leaves a tail that is paid for. Return it first.
+            // A fill that did not finish leaves a tail that counts as used. Free it first.
             if let Some(row) = self.data[index].as_mut() {
-                self.size = self.size.saturating_add(row.len().saturating_sub(old_len));
+                self.used = self.used.saturating_sub(row.len().saturating_sub(old_len));
                 row.truncate(old_len);
             }
 
             // Evict LRU entries until we have enough space.
-            // The budget is a cap. Freed length returns to it.
-            // A request past the free space clamps the budget at zero.
             let head = self.l;
-            while self.size < more {
+            while self.free() < more {
                 let victim = self.nodes[head].next;
                 if victim == head {
                     break; // list empty
@@ -230,7 +238,7 @@ impl Cache {
             // Allocate or extend
             let row = self.data[index].get_or_insert_with(Vec::new);
             row.resize(request_len, 0.0);
-            self.size = self.size.saturating_sub(more);
+            self.used = self.used.saturating_add(more);
             self.len[index] = request_len;
         }
 
@@ -245,7 +253,7 @@ impl Cache {
     ///
     /// `fill` gets the missing part and the position where it begins. The new entries count as
     /// cached only when `fill` returns, so a panic that the caller catches leaves no unfilled
-    /// entry behind. That part stays allocated and counts in the budget until the next call that needs
+    /// entry behind. That part stays allocated and counts as used until the next call that needs
     /// it, or until the row is dropped.
     ///
     /// # Panics
@@ -346,7 +354,6 @@ impl Cache {
                     }
                 } else {
                     // Row covers lo but not hi — evict ("give up")
-                    // The budget is a cap. A dropped row returns its length.
                     self.lru_delete(h);
                     self.drop_row(h);
                 }
@@ -397,32 +404,48 @@ mod tests {
         assert_eq!(row, [1.0, 1.0, 2.0, 2.0]);
     }
 
-    #[test]
-    fn an_unfinished_fill_costs_no_budget() {
-        let mut cache = Cache::new(4, 0);
-        let budget = cache.size;
-        let fail = |cache: &mut Cache, index, len| {
-            let call = std::panic::AssertUnwindSafe(|| {
-                cache.get_filled(index, len, |_, _| std::panic::resume_unwind(Box::new(())));
-            });
-            assert!(std::panic::catch_unwind(call).is_err());
-        };
+    /// Ask for a row, and catch a panic while it is filled.
+    fn fail(cache: &mut Cache, index: usize, len: usize) {
+        let call = std::panic::AssertUnwindSafe(|| {
+            cache.get_filled(index, len, |_, _| std::panic::resume_unwind(Box::new(())));
+        });
+        assert!(std::panic::catch_unwind(call).is_err());
+    }
 
-        // A retry pays for the row once, so both columns still fit.
+    #[test]
+    fn used_follows_the_allocated_length_after_an_unfinished_fill() {
+        // A retry counts the row once, so both columns still fit.
+        let mut cache = Cache::new(4, 0);
+        assert_eq!(cache.size, 8);
         fail(&mut cache, 0, 5);
-        assert_eq!(cache.size, budget - 5);
+        assert_eq!(cache.used, 5);
         cache.get_filled(0, 4, |part, _| part.fill(1.0));
-        assert_eq!(cache.size, budget - 4);
+        assert_eq!(cache.used, 4);
         cache.get_filled(1, 4, |part, _| part.fill(1.0));
-        assert_eq!(cache.size, budget - 8);
+        assert_eq!(cache.used, 8);
         cache.get_filled(0, 4, |_, _| unreachable!());
 
-        // A dropped row returns its unfilled tail too.
+        // A dropped row frees its unfilled tail too.
         let mut cache = Cache::new(4, 0);
         cache.get_filled(0, 2, |part, _| part.fill(1.0));
         fail(&mut cache, 0, 4);
         cache.swap_index(1, 3);
-        assert_eq!(cache.size, budget);
+        assert_eq!(cache.used, 0);
+    }
+
+    #[test]
+    fn a_row_longer_than_the_budget_does_not_enlarge_it() {
+        // Once with a retry of the same row, and once with a request that evicts the long row.
+        for index in [0, 1] {
+            let mut cache = Cache::new(4, 0);
+            fail(&mut cache, 0, 100);
+            assert_eq!(cache.used, 100);
+            for i in index..4 {
+                assert_eq!(cache.get_data(i, 4).1, 0);
+            }
+            // The budget has room for two of these rows.
+            assert_eq!(cache.used, 8);
+        }
     }
 
     #[test]
@@ -431,7 +454,10 @@ mod tests {
         let (data, _) = cache.get_data(0, 3);
         set(data, 0, 1.0);
         let text = format!("{cache:?}");
-        assert_eq!(text, format!("Cache {{ l: 3, size: {}, .. }}", cache.size));
+        assert_eq!(
+            text,
+            format!("Cache {{ l: 3, size: {}, used: 3, .. }}", cache.size)
+        );
     }
 
     #[test]
