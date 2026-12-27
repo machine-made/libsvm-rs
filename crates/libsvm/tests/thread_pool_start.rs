@@ -1,4 +1,5 @@
-//! With the `rayon` feature, a small training leaves the global thread pool to the application.
+//! With the `rayon` feature, a small training without probabilities leaves the global
+//! thread pool to the application. Cross-validation and the probability folds always start it.
 //!
 //! This file has one test, because the pool belongs to the whole process.
 
@@ -8,7 +9,7 @@ use libsvm_rs::train::svm_train;
 use libsvm_rs::{SvmNode, SvmParameter, SvmProblem};
 
 #[test]
-fn small_training_does_not_start_the_global_pool() {
+fn small_training_without_probabilities_does_not_start_the_global_pool() {
     let problem = SvmProblem {
         labels: vec![-1.0, 1.0],
         instances: vec![

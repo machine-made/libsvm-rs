@@ -157,6 +157,17 @@ impl Cache {
         self.nodes.get(i).is_some_and(|node| node.prev != NONE)
     }
 
+    /// Free row `i` and return its whole length to the budget, with a tail that was never filled.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the caller passes a listed node, which is a row index"
+    )]
+    fn drop_row(&mut self, i: usize) {
+        let allocated = self.data[i].take().map_or(0, |row| row.len());
+        self.size = self.size.saturating_add(allocated);
+        self.len[i] = 0;
+    }
+
     /// Request data for row `index` of length `request_len`.
     ///
     /// Returns `(data, start)` where `data` is the cached row slice and
@@ -197,6 +208,12 @@ impl Cache {
         let more = request_len.saturating_sub(old_len);
 
         if more > 0 {
+            // A fill that did not finish leaves a tail that is paid for. Return it first.
+            if let Some(row) = self.data[index].as_mut() {
+                self.size = self.size.saturating_add(row.len().saturating_sub(old_len));
+                row.truncate(old_len);
+            }
+
             // Evict LRU entries until we have enough space.
             // The budget is a cap. Freed length returns to it.
             // A request past the free space clamps the budget at zero.
@@ -207,10 +224,7 @@ impl Cache {
                     break; // list empty
                 }
                 self.lru_delete(victim);
-                let victim_len = self.len[victim];
-                self.size = self.size.saturating_add(victim_len);
-                self.data[victim] = None;
-                self.len[victim] = 0;
+                self.drop_row(victim);
             }
 
             // Allocate or extend
@@ -231,7 +245,8 @@ impl Cache {
     ///
     /// `fill` gets the missing part and the position where it begins. The new entries count as
     /// cached only when `fill` returns, so a panic that the caller catches leaves no unfilled
-    /// entry behind. The budget then stays smaller by the length of that part.
+    /// entry behind. That part stays allocated and counts in the budget until the next call that needs
+    /// it, or until the row is dropped.
     ///
     /// # Panics
     ///
@@ -333,9 +348,7 @@ impl Cache {
                     // Row covers lo but not hi — evict ("give up")
                     // The budget is a cap. A dropped row returns its length.
                     self.lru_delete(h);
-                    self.size = self.size.saturating_add(row_len);
-                    self.data[h] = None;
-                    self.len[h] = 0;
+                    self.drop_row(h);
                 }
             }
             h = next;
@@ -365,6 +378,8 @@ mod tests {
     #[test]
     fn only_a_finished_fill_counts_as_cached() {
         let mut cache = Cache::new(2, 1024);
+        // The comparisons are exact, with a tolerance of zero: the cache stores these values and
+        // never computes with them.
         let row = cache.get_filled(0, 2, |part, _| part.fill(1.0));
         assert_eq!(row, [1.0, 1.0]);
 
@@ -380,6 +395,34 @@ mod tests {
         assert_eq!(row, [1.0, 1.0, 2.0, 2.0]);
         let row = cache.get_filled(0, 4, |_, _| unreachable!());
         assert_eq!(row, [1.0, 1.0, 2.0, 2.0]);
+    }
+
+    #[test]
+    fn an_unfinished_fill_costs_no_budget() {
+        let mut cache = Cache::new(4, 0);
+        let budget = cache.size;
+        let fail = |cache: &mut Cache, index, len| {
+            let call = std::panic::AssertUnwindSafe(|| {
+                cache.get_filled(index, len, |_, _| std::panic::resume_unwind(Box::new(())));
+            });
+            assert!(std::panic::catch_unwind(call).is_err());
+        };
+
+        // A retry pays for the row once, so both columns still fit.
+        fail(&mut cache, 0, 5);
+        assert_eq!(cache.size, budget - 5);
+        cache.get_filled(0, 4, |part, _| part.fill(1.0));
+        assert_eq!(cache.size, budget - 4);
+        cache.get_filled(1, 4, |part, _| part.fill(1.0));
+        assert_eq!(cache.size, budget - 8);
+        cache.get_filled(0, 4, |_, _| unreachable!());
+
+        // A dropped row returns its unfilled tail too.
+        let mut cache = Cache::new(4, 0);
+        cache.get_filled(0, 2, |part, _| part.fill(1.0));
+        fail(&mut cache, 0, 4);
+        cache.swap_index(1, 3);
+        assert_eq!(cache.size, budget);
     }
 
     #[test]

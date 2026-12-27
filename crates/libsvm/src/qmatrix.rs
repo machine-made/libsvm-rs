@@ -29,7 +29,8 @@ fn rows_per_worker(
     visits_per_row: usize,
     workers: impl FnOnce() -> usize,
 ) -> Option<usize> {
-    let shares = rows.saturating_mul(visits_per_row) / MIN_SHARE;
+    // One row cannot be split, however long it is.
+    let shares = (rows.saturating_mul(visits_per_row) / MIN_SHARE).min(rows);
     if shares < 2 {
         return None;
     }
@@ -629,6 +630,8 @@ mod tests {
         assert_eq!(rows_per_worker(0, 0, || unreachable!()), None);
         // One share and a small rest are not worth a split.
         assert_eq!(rows_per_worker(209, 158, || unreachable!()), None);
+        assert_eq!(rows_per_worker(1, 1_000_000, || unreachable!()), None);
+        assert_eq!(rows_per_worker(2, 1_000_000, || 4), Some(1));
         assert_eq!(rows_per_worker(415, 158, || 4), Some(208));
         assert_eq!(rows_per_worker(700, 158, || 4), Some(234));
         assert_eq!(rows_per_worker(100_000, 158, || 4), Some(25_000));
@@ -653,6 +656,7 @@ mod tests {
             // The third row does not exist, so the call panics while it fills the column.
             let call = std::panic::AssertUnwindSafe(|| q.get_q(0, 3).len());
             assert!(std::panic::catch_unwind(call).is_err());
+            // Exact, with a tolerance of zero: products of small whole numbers have no rounding.
             assert_eq!(q.get_q(0, 2), column);
         }
     }
