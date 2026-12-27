@@ -644,14 +644,21 @@ mod tests {
     #[cfg(feature = "rayon")]
     #[test]
     fn visits_grow_with_the_row_unless_the_kernel_is_a_table() {
-        let rows = vec![make_nodes(&[(0, 1.0), (1, 2.0), (2, 3.0)])];
-        for (kernel_type, visits) in [(KernelType::Precomputed, 1), (KernelType::Rbf, 11)] {
+        let rows = vec![
+            make_nodes(&[(0, 1.0)]),
+            make_nodes(&[(0, 1.0), (1, 2.0), (2, 3.0)]),
+        ];
+        for (kernel_type, visits) in [
+            (KernelType::Precomputed, [1, 1]),
+            (KernelType::Rbf, [9, 11]),
+        ] {
             let param = SvmParameter {
                 kernel_type,
                 gamma: 1.0,
                 ..SvmParameter::default()
             };
-            assert_eq!(Kernel::new(&rows, &param).visits_per_row(0), visits);
+            let kernel = Kernel::new(&rows, &param);
+            assert_eq!([0, 1].map(|i| kernel.visits_per_row(i)), visits);
         }
     }
 }

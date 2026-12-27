@@ -227,6 +227,36 @@ impl Cache {
         (data.as_mut_slice(), old_len)
     }
 
+    /// Return the first `len` entries of row `index`, after `fill` has computed the missing ones.
+    ///
+    /// `fill` gets the missing part and the position where it begins. The new entries count as
+    /// cached only when `fill` returns, so a panic that the caller catches leaves no unfilled
+    /// entry behind. The budget then stays smaller by the length of that part.
+    ///
+    /// # Panics
+    ///
+    /// The call panics when `index` is outside the row count, or when `fill` panics.
+    #[inline]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`get_data` checks the index first and grows the row to the requested length"
+    )]
+    pub(crate) fn get_filled(
+        &mut self,
+        index: usize,
+        len: usize,
+        fill: impl FnOnce(&mut [Qfloat], usize),
+    ) -> &[Qfloat] {
+        let start = self.get_data(index, len).1;
+        let row = self.data[index].get_or_insert_with(Vec::new);
+        if start < len {
+            self.len[index] = start;
+            fill(&mut row[start..len], start);
+            self.len[index] = len;
+        }
+        &row[..len]
+    }
+
     /// Swap indices `i` and `j` in the cache.
     ///
     /// Used by the solver when rearranging the working set.
@@ -330,6 +360,26 @@ mod tests {
 
     fn value(row: &[Qfloat], index: usize) -> Option<Qfloat> {
         row.get(index).copied()
+    }
+
+    #[test]
+    fn only_a_finished_fill_counts_as_cached() {
+        let mut cache = Cache::new(2, 1024);
+        let row = cache.get_filled(0, 2, |part, _| part.fill(1.0));
+        assert_eq!(row, [1.0, 1.0]);
+
+        let call = std::panic::AssertUnwindSafe(|| {
+            cache.get_filled(0, 4, |_, _| std::panic::resume_unwind(Box::new(())));
+        });
+        assert!(std::panic::catch_unwind(call).is_err());
+
+        let row = cache.get_filled(0, 4, |part, start| {
+            assert_eq!((part.len(), start), (2, 2));
+            part.fill(2.0);
+        });
+        assert_eq!(row, [1.0, 1.0, 2.0, 2.0]);
+        let row = cache.get_filled(0, 4, |_, _| unreachable!());
+        assert_eq!(row, [1.0, 1.0, 2.0, 2.0]);
     }
 
     #[test]

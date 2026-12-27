@@ -20,11 +20,21 @@ use rayon::prelude::*;
 const MIN_SHARE: usize = 32_768;
 
 /// Return the rows per worker, or `None` when one thread computes the column faster.
+///
+/// `workers` is called only for a column that is large enough for two shares. Asking rayon for its
+/// number of threads starts its global pool, and a small problem must not do that.
 #[cfg(feature = "rayon")]
-fn rows_per_worker(rows: usize, visits_per_row: usize, workers: usize) -> Option<usize> {
-    let smallest = MIN_SHARE.div_ceil(visits_per_row.max(1));
-    let share = rows.div_ceil(workers.max(1)).max(smallest);
-    (share < rows).then_some(share)
+fn rows_per_worker(
+    rows: usize,
+    visits_per_row: usize,
+    workers: impl FnOnce() -> usize,
+) -> Option<usize> {
+    let shares = rows.saturating_mul(visits_per_row) / MIN_SHARE;
+    if shares < 2 {
+        return None;
+    }
+    let parts = shares.min(workers());
+    (parts >= 2).then(|| rows.div_ceil(parts))
 }
 
 /// Compute the tail of column `i`, which begins at row `start`, on several threads.
@@ -42,10 +52,12 @@ fn fill_on_threads(
     kernel: &Kernel<'_>,
     fill: impl Fn(&mut [Qfloat], usize) + Sync,
 ) -> bool {
-    let workers = if crate::inside_parallel_fold() {
-        1
-    } else {
-        rayon::current_num_threads()
+    let workers = || {
+        if crate::inside_parallel_fold() {
+            1
+        } else {
+            rayon::current_num_threads()
+        }
     };
     let Some(share) = rows_per_worker(tail.len(), kernel.visits_per_row(i), workers) else {
         return false;
@@ -306,24 +318,17 @@ impl QMatrix for SvcQ<'_> {
     ///
     /// The call panics when `i` is outside the training set.
     /// The call panics when `len` is longer than the training set.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "the cache grows the row to the requested length before these slices"
-    )]
     fn get_q(&mut self, i: usize, len: usize) -> &[Qfloat] {
-        let (data, start) = self.cache.get_data(i, len);
-        if start < len {
-            let (kernel, y) = (&self.kernel, &self.y);
-            let tail = &mut data[start..len];
+        let (kernel, y) = (&self.kernel, &self.y);
+        self.cache.get_filled(i, len, |tail, start| {
             #[cfg(feature = "rayon")]
             if fill_on_threads(tail, start, i, kernel, |part, first| {
                 fill_labeled(part, first, i, y, kernel);
             }) {
-                return &data[..len];
+                return;
             }
             fill_labeled(tail, start, i, y, kernel);
-        }
-        &data[..len]
+        })
     }
 
     fn get_qd(&self) -> &[f64] {
@@ -409,24 +414,17 @@ impl QMatrix for OneClassQ<'_> {
     ///
     /// The call panics when `i` is outside the training set.
     /// The call panics when `len` is longer than the training set.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "the cache grows the row to the requested length before these slices"
-    )]
     fn get_q(&mut self, i: usize, len: usize) -> &[Qfloat] {
-        let (data, start) = self.cache.get_data(i, len);
-        if start < len {
-            let kernel = &self.kernel;
-            let tail = &mut data[start..len];
+        let kernel = &self.kernel;
+        self.cache.get_filled(i, len, |tail, start| {
             #[cfg(feature = "rayon")]
             if fill_on_threads(tail, start, i, kernel, |part, first| {
                 fill_plain(part, first, i, kernel);
             }) {
-                return &data[..len];
+                return;
             }
             fill_plain(tail, start, i, kernel);
-        }
-        &data[..len]
+        })
     }
 
     fn get_qd(&self) -> &[f64] {
@@ -570,20 +568,16 @@ impl QMatrix for SvrQ<'_> {
         let n = self.l;
 
         // Fetch (or fill) the full kernel row for the real data index.
-        let (data, start) = self.cache.get_data(real_i, n);
-        if start < n {
-            let kernel = &self.kernel;
-            let tail = &mut data[start..n];
+        let kernel = &self.kernel;
+        let data = self.cache.get_filled(real_i, n, |tail, start| {
             #[cfg(feature = "rayon")]
-            let done = fill_on_threads(tail, start, real_i, kernel, |part, first| {
+            if fill_on_threads(tail, start, real_i, kernel, |part, first| {
                 fill_plain(part, first, real_i, kernel);
-            });
-            #[cfg(not(feature = "rayon"))]
-            let done = false;
-            if !done {
-                fill_plain(tail, start, real_i, kernel);
+            }) {
+                return;
             }
-        }
+            fill_plain(tail, start, real_i, kernel);
+        });
 
         // Each stored index stays below `n`.
         // `new` writes `k`, and swap only exchanges those values.
@@ -630,12 +624,37 @@ mod tests {
     #[cfg(feature = "rayon")]
     #[test]
     fn only_a_column_with_enough_work_is_split() {
-        // heart_scale: 270 rows of about 13 nodes stay on one thread.
-        assert_eq!(rows_per_worker(270, 21, 4), None);
-        assert_eq!(rows_per_worker(700, 158, 4), Some(208));
-        assert_eq!(rows_per_worker(100_000, 158, 4), Some(25_000));
-        assert_eq!(rows_per_worker(100_000, 158, 1), None);
-        assert_eq!(rows_per_worker(0, 0, 0), None);
+        // heart_scale: 270 rows of about 13 nodes stay on one thread and never ask for workers.
+        assert_eq!(rows_per_worker(270, 21, || unreachable!()), None);
+        assert_eq!(rows_per_worker(0, 0, || unreachable!()), None);
+        // One share and a small rest are not worth a split.
+        assert_eq!(rows_per_worker(209, 158, || unreachable!()), None);
+        assert_eq!(rows_per_worker(415, 158, || 4), Some(208));
+        assert_eq!(rows_per_worker(700, 158, || 4), Some(234));
+        assert_eq!(rows_per_worker(100_000, 158, || 4), Some(25_000));
+        assert_eq!(rows_per_worker(100_000, 158, || 1), None);
+        assert_eq!(rows_per_worker(100_000, 158, || 0), None);
+    }
+
+    #[test]
+    fn a_caught_panic_leaves_no_unfilled_column() {
+        let rows: Vec<Vec<SvmNode>> = [2.0, 3.0]
+            .map(|value| vec![SvmNode { index: 1, value }])
+            .into();
+        let param = SvmParameter {
+            kernel_type: KernelType::Linear,
+            ..Default::default()
+        };
+        let matrices: [(Box<dyn QMatrix>, [f32; 2]); 2] = [
+            (Box::new(SvcQ::new(&rows, &param, &[-1, 1])), [4.0, -6.0]),
+            (Box::new(OneClassQ::new(&rows, &param)), [4.0, 6.0]),
+        ];
+        for (mut q, column) in matrices {
+            // The third row does not exist, so the call panics while it fills the column.
+            let call = std::panic::AssertUnwindSafe(|| q.get_q(0, 3).len());
+            assert!(std::panic::catch_unwind(call).is_err());
+            assert_eq!(q.get_q(0, 2), column);
+        }
     }
 
     fn copy_prefix(dest: &mut [f32], src: &[f32], n: usize) {
