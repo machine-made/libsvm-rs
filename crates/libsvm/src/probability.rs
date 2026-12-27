@@ -20,7 +20,7 @@
     )
 )]
 
-use crate::predict::predict_values;
+use crate::batch::predict_rows;
 use crate::train::svm_train;
 use crate::types::{SvmModel, SvmNode, SvmParameter, SvmProblem};
 use crate::util::c_rand;
@@ -393,14 +393,12 @@ fn evaluate_binary_svc_probability_fold(
         let submodel = svm_train(&subprob, &subparam);
 
         let sign = f64::from(*submodel.label.first()?);
-        held.iter()
-            .map(|&j| {
-                let mut dv = [0.0];
-                predict_values(&submodel, prob.instances.get(j)?, &mut dv);
-                // Sign correction: ensure +1/−1 ordering
-                Some(dv[0] * sign)
-            })
-            .collect()
+        let rows: Vec<&[SvmNode]> = held
+            .iter()
+            .map(|&j| prob.instances.get(j).map(Vec::as_slice))
+            .collect::<Option<_>>()?;
+        // Sign correction: ensure +1/−1 ordering
+        predict_rows(&submodel, &rows, |_, values| Some(values.first()? * sign))
     }
 }
 
@@ -586,13 +584,7 @@ pub(crate) fn one_class_density_marks(
 ) -> Result<Option<Vec<f64>>, &'static str> {
     (|| {
         let l = instances.len();
-        let mut dec_values = vec![0.0; l];
-
-        for (dv_slot, instance) in dec_values.iter_mut().zip(instances) {
-            let mut dv = [0.0];
-            predict_values(model, instance, &mut dv);
-            *dv_slot = dv[0];
-        }
+        let mut dec_values = predict_rows(model, instances, |_, values| values.first().copied())?;
 
         dec_values.sort_by(f64::total_cmp);
 

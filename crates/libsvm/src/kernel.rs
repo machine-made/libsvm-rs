@@ -185,7 +185,7 @@ pub fn k_function(x: &[SvmNode], y: &[SvmNode], param: &SvmParameter) -> f64 {
     match param.kernel_type {
         KernelType::Linear => dot(x, y),
         KernelType::Polynomial => powi(param.gamma * dot(x, y) + param.coef0, param.degree),
-        KernelType::Rbf => (-param.gamma * sparse_sq_dist(x, y)).exp(),
+        KernelType::Rbf => k_from_sq_dist(sparse_sq_dist(x, y), param),
         KernelType::Sigmoid => (param.gamma * dot(x, y) + param.coef0).tanh(),
         KernelType::Precomputed => {
             // For precomputed kernels, x[y[0].value as index] gives the value.
@@ -202,6 +202,22 @@ pub fn k_function(x: &[SvmNode], y: &[SvmNode], param: &SvmParameter) -> f64 {
                 .map_or(0.0, |n| n.value)
         }
     }
+}
+
+/// Kernel value of two rows with this product, for the kernels that use it.
+#[inline]
+pub(crate) fn k_from_product(product: f64, param: &SvmParameter) -> f64 {
+    match param.kernel_type {
+        KernelType::Polynomial => powi(param.gamma * product + param.coef0, param.degree),
+        KernelType::Sigmoid => (param.gamma * product + param.coef0).tanh(),
+        KernelType::Linear | KernelType::Rbf | KernelType::Precomputed => product,
+    }
+}
+
+/// RBF kernel value of two rows with this squared distance.
+#[inline]
+pub(crate) fn k_from_sq_dist(sq_dist: f64, param: &SvmParameter) -> f64 {
+    (-param.gamma * sq_dist).exp()
 }
 
 // ─── Kernel struct for training ─────────────────────────────────────

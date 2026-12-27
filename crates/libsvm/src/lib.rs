@@ -296,6 +296,7 @@ pub mod types;
 /// Utility routines shared by training, parsing, and parity-oriented algorithms.
 pub mod util;
 
+mod batch;
 /// Cross-validation entry point corresponding to LIBSVM's `svm_cross_validation`.
 pub mod cross_validation;
 /// Prediction entry points corresponding to LIBSVM's `svm_predict*` APIs.

@@ -13,19 +13,22 @@
     )
 )]
 
-use crate::predict::{predict, predict_probability};
+use crate::predict::{predict_batch, predict_probability_batch};
 use crate::train::svm_train;
 use crate::types::{SvmModel, SvmNode, SvmParameter, SvmProblem, SvmType};
 use crate::util::{group_classes, shuffle_range};
 #[cfg(feature = "rayon")]
 use rayon::prelude::*;
 
-fn predict_cv_target(model: &SvmModel, param: &SvmParameter, x: &[SvmNode]) -> f64 {
-    if param.probability && matches!(param.svm_type, SvmType::CSvc | SvmType::NuSvc) {
-        predict_probability(model, x).map_or_else(|| predict(model, x), |(label, _)| label)
-    } else {
-        predict(model, x)
+/// Predict the held-out rows of one fold.
+fn predict_cv_targets(model: &SvmModel, param: &SvmParameter, rows: &[&[SvmNode]]) -> Vec<f64> {
+    if param.probability
+        && matches!(param.svm_type, SvmType::CSvc | SvmType::NuSvc)
+        && let Some(predictions) = predict_probability_batch(model, rows)
+    {
+        return predictions.into_iter().map(|(label, _)| label).collect();
     }
+    predict_batch(model, rows)
 }
 
 fn fold_starts(fold_count: &[usize]) -> Option<Vec<usize>> {
@@ -82,9 +85,11 @@ fn evaluate_fold(
     #[cfg(not(feature = "rayon"))]
     let submodel = svm_train(&subprob, param);
 
-    held.iter()
-        .map(|&i| Some(predict_cv_target(&submodel, param, prob.instances.get(i)?)))
-        .collect()
+    let rows: Vec<&[SvmNode]> = held
+        .iter()
+        .map(|&i| prob.instances.get(i).map(Vec::as_slice))
+        .collect::<Option<_>>()?;
+    Some(predict_cv_targets(&submodel, param, &rows))
 }
 
 // ─── Public API ──────────────────────────────────────────────────────
@@ -292,6 +297,7 @@ fn try_cross_validation(
 mod tests {
     use super::*;
     use crate::io::load_problem;
+    use crate::predict::{predict, predict_probability};
     use crate::types::{KernelType, SvmModel, SvmNode};
     use std::path::PathBuf;
 
@@ -566,7 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn predict_cv_target_uses_probability_label_for_classification() {
+    fn predict_cv_targets_use_probability_label_for_classification() {
         let param = SvmParameter {
             svm_type: SvmType::CSvc,
             kernel_type: KernelType::Linear,
@@ -605,6 +611,6 @@ mod tests {
 
         assert_eq!(vote_label, 1.0);
         assert_eq!(prob_label, -1.0);
-        assert_eq!(predict_cv_target(&model, &param, &x), prob_label);
+        assert_eq!(predict_cv_targets(&model, &param, &[&x]), [prob_label]);
     }
 }

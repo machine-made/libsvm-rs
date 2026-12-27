@@ -15,6 +15,7 @@
     )
 )]
 
+use crate::batch::predict_rows;
 use crate::kernel::k_function;
 use crate::probability::{multiclass_probability, predict_one_class_probability, sigmoid_predict};
 use crate::types::{SvmModel, SvmNode, SvmType};
@@ -55,34 +56,61 @@ pub fn predict_values(model: &SvmModel, x: &[SvmNode], dec_values: &mut [f64]) -
     value.expect("prediction requires consistent model arrays and a sufficient decision buffer; give dec_values one slot per class pair and match n_sv to the support vectors")
 }
 
-fn try_predict_values(model: &SvmModel, x: &[SvmNode], dec_values: &mut [f64]) -> Option<f64> {
+/// Compute the decision values and the label of one row.
+pub(crate) fn try_predict_values(
+    model: &SvmModel,
+    x: &[SvmNode],
+    dec_values: &mut [f64],
+) -> Option<f64> {
+    let kernels: Vec<[f64; 1]> = model
+        .sv
+        .iter()
+        .map(|sv| [k_function(x, sv, &model.param)])
+        .collect();
+    let (dec_values, _) = dec_values.as_chunks_mut::<1>();
+    let [label] = decide(model, &kernels, dec_values)?;
+    Some(label)
+}
+
+/// Add `coef * kernel` for each support vector to the sum of each row.
+#[inline]
+fn add_weighted<const N: usize>(sums: &mut [f64; N], coefs: &[f64], kernels: &[[f64; N]]) {
+    for (&coef, kernel) in coefs.iter().zip(kernels) {
+        for (sum, value) in sums.iter_mut().zip(kernel) {
+            *sum += coef * value;
+        }
+    }
+}
+
+/// Turn the kernel values of `N` rows into their decision values and labels.
+///
+/// `kernels` has one entry per support vector and `dec_values` one per decision value. The return
+/// value is `None` when the arrays of the model do not fit together.
+pub(crate) fn decide<const N: usize>(
+    model: &SvmModel,
+    kernels: &[[f64; N]],
+    dec_values: &mut [[f64; N]],
+) -> Option<[f64; N]> {
     match model.param.svm_type {
         SvmType::OneClass | SvmType::EpsilonSvr | SvmType::NuSvr => {
-            let sv_coef = model.sv_coef.first()?.get(..model.sv.len())?;
-            let mut sum = 0.0;
-            for (&coef, sv) in sv_coef.iter().zip(&model.sv) {
-                sum += coef * k_function(x, sv, &model.param);
-            }
-            sum -= model.rho.first()?;
-            *dec_values.first_mut()? = sum;
+            let mut sums = [0.0; N];
+            add_weighted(
+                &mut sums,
+                model.sv_coef.first()?.get(..kernels.len())?,
+                kernels,
+            );
+            let rho = model.rho.first()?;
+            let sums = sums.map(|sum| sum - rho);
+            *dec_values.first_mut()? = sums;
 
             if model.param.svm_type == SvmType::OneClass {
-                Some(if sum > 0.0 { 1.0 } else { -1.0 })
+                Some(sums.map(|sum| if sum > 0.0 { 1.0 } else { -1.0 }))
             } else {
-                Some(sum)
+                Some(sums)
             }
         }
         SvmType::CSvc | SvmType::NuSvc => {
             let nr_class = model.nr_class;
-            let l = model.sv.len();
-
-            // Compute kernel values for all SVs
-            let kvalue: Vec<f64> = model
-                .sv
-                .iter()
-                .map(|sv| k_function(x, sv, &model.param))
-                .collect();
-
             let counts = model.n_sv.get(..nr_class)?;
             let labels = model.label.get(..nr_class)?;
             let mut start = vec![0usize; nr_class];
@@ -91,51 +119,47 @@ fn try_predict_values(model: &SvmModel, x: &[SvmNode], dec_values: &mut [f64]) -
                 *slot = cumulative;
                 cumulative = cumulative.checked_add(n)?;
             }
-            if cumulative != l || nr_class == 0 {
+            if cumulative != kernels.len() || nr_class == 0 {
                 return None;
             }
             let pairs = pair_count(nr_class)?;
             let mut rhos = model.rho.get(..pairs)?.iter();
             let mut outputs = dec_values.get_mut(..pairs)?.iter_mut();
-            let mut vote = vec![0usize; nr_class];
+            let mut vote = vec![[0usize; N]; nr_class];
             for i in 0..nr_class {
                 for j in i.checked_add(1)?..nr_class {
-                    let mut sum = 0.0;
                     let si = *start.get(i)?;
                     let sj = *start.get(j)?;
-                    let ci = *counts.get(i)?;
-                    let cj = *counts.get(j)?;
-                    let end_i = si.checked_add(ci)?;
-                    let end_j = sj.checked_add(cj)?;
+                    let end_i = si.checked_add(*counts.get(i)?)?;
+                    let end_j = sj.checked_add(*counts.get(j)?)?;
                     let coef1 = model.sv_coef.get(j.checked_sub(1)?)?.get(si..end_i)?;
                     let coef2 = model.sv_coef.get(i)?.get(sj..end_j)?;
-                    let kernels_i = kvalue.get(si..end_i)?;
-                    let kernels_j = kvalue.get(sj..end_j)?;
-                    for (&coef, &kernel) in coef1.iter().zip(kernels_i) {
-                        sum += coef * kernel;
+                    let mut sums = [0.0; N];
+                    add_weighted(&mut sums, coef1, kernels.get(si..end_i)?);
+                    add_weighted(&mut sums, coef2, kernels.get(sj..end_j)?);
+                    let rho = rhos.next()?;
+                    let sums = sums.map(|sum| sum - rho);
+                    *outputs.next()? = sums;
+                    for (row, sum) in sums.into_iter().enumerate() {
+                        let winner = if sum > 0.0 { i } else { j };
+                        let votes = vote.get_mut(winner)?.get_mut(row)?;
+                        *votes = votes.checked_add(1)?;
                     }
-                    for (&coef, &kernel) in coef2.iter().zip(kernels_j) {
-                        sum += coef * kernel;
-                    }
-                    sum -= rhos.next()?;
-                    *outputs.next()? = sum;
-                    let winner = if sum > 0.0 { i } else { j };
-                    let votes = vote.get_mut(winner)?;
-                    *votes = votes.checked_add(1)?;
                 }
             }
 
-            // Find class with most votes
-            let mut vote_max_idx = 0;
+            // Each row gets the first class with most votes.
             let mut most_votes = *vote.first()?;
-            for (i, &count) in vote.iter().enumerate().skip(1) {
-                if count > most_votes {
-                    vote_max_idx = i;
-                    most_votes = count;
+            let mut winners = [f64::from(*labels.first()?); N];
+            for (votes, &label) in vote.iter().zip(labels).skip(1) {
+                for ((count, most), winner) in votes.iter().zip(&mut most_votes).zip(&mut winners) {
+                    if count > most {
+                        *most = *count;
+                        *winner = f64::from(label);
+                    }
                 }
             }
-
-            Some(f64::from(*labels.get(vote_max_idx)?))
+            Some(winners)
         }
     }
 }
@@ -181,16 +205,20 @@ pub fn predict(model: &SvmModel, x: &[SvmNode]) -> f64 {
     value.expect("prediction requires consistent model arrays and representable class pair counts; load the model with load_model or make nr_class, rho, n_sv and sv_coef agree")
 }
 
-fn pair_count(classes: usize) -> Option<usize> {
+pub(crate) fn pair_count(classes: usize) -> Option<usize> {
     Some(classes.checked_mul(classes.checked_sub(1)?)? / 2)
 }
 
+/// Number of decision values of one row.
+pub(crate) fn values_per_row(model: &SvmModel) -> Option<usize> {
+    match model.param.svm_type {
+        SvmType::OneClass | SvmType::EpsilonSvr | SvmType::NuSvr => Some(1),
+        SvmType::CSvc | SvmType::NuSvc => pair_count(model.nr_class),
+    }
+}
+
 fn try_predict(model: &SvmModel, x: &[SvmNode]) -> Option<f64> {
-    let n = match model.param.svm_type {
-        SvmType::OneClass | SvmType::EpsilonSvr | SvmType::NuSvr => 1,
-        SvmType::CSvc | SvmType::NuSvc => pair_count(model.nr_class)?,
-    };
-    let mut dec_values = vec![0.0; n];
+    let mut dec_values = vec![0.0; values_per_row(model)?];
     try_predict_values(model, x, &mut dec_values)
 }
 
@@ -238,85 +266,253 @@ pub fn predict_probability(model: &SvmModel, x: &[SvmNode]) -> Option<(f64, Vec<
     value.expect("probability prediction requires consistent model arrays and representable class pair counts; make prob_a, prob_b, rho and n_sv agree with nr_class")
 }
 
+/// How a model gives probabilities.
+enum ProbabilityMethod {
+    /// The model has one class.
+    OnlyClass,
+    /// A sigmoid for each pair of classes.
+    Pairs,
+    /// Density marks of a one-class model.
+    Density,
+}
+
+fn probability_method(model: &SvmModel) -> Option<ProbabilityMethod> {
+    match model.param.svm_type {
+        _ if model.is_single_class_probability() => Some(ProbabilityMethod::OnlyClass),
+        SvmType::CSvc | SvmType::NuSvc if !model.prob_a.is_empty() && !model.prob_b.is_empty() => {
+            Some(ProbabilityMethod::Pairs)
+        }
+        SvmType::OneClass if !model.prob_density_marks.is_empty() => {
+            Some(ProbabilityMethod::Density)
+        }
+        _ => None,
+    }
+}
+
+const PROBABILITY_ARRAYS: &str = "inconsistent probability model arrays or class pair counts; give prob_a and prob_b one value per class pair";
+
 fn try_predict_probability(
     model: &SvmModel,
     x: &[SvmNode],
 ) -> Result<Option<(f64, Vec<f64>)>, &'static str> {
+    let Some(method) = probability_method(model) else {
+        return Ok(None);
+    };
     (|| {
-        match model.param.svm_type {
-            _ if model.is_single_class_probability() => {
-                Some(Some((f64::from(*model.label.first()?), vec![1.0])))
-            }
-
-            SvmType::CSvc | SvmType::NuSvc
-                if !model.prob_a.is_empty() && !model.prob_b.is_empty() =>
-            {
-                let nr_class = model.nr_class;
-                let n_pairs = pair_count(nr_class)?;
-                let mut dec_values = vec![0.0; n_pairs];
-                try_predict_values(model, x, &mut dec_values)?;
-
-                let min_prob = 1e-7;
-
-                // Build pairwise probability matrix
-                let mut pairwise = vec![vec![0.0; nr_class]; nr_class];
-                let parameters = model
-                    .prob_a
-                    .get(..n_pairs)?
-                    .iter()
-                    .zip(model.prob_b.get(..n_pairs)?);
-                let mut values = dec_values.iter().zip(parameters);
-                for i in 0..nr_class {
-                    let next = i.checked_add(1)?;
-                    let (before, after) = pairwise.split_at_mut_checked(next)?;
-                    let row_i = before.last_mut()?;
-                    for (slot, row_j) in row_i.get_mut(next..)?.iter_mut().zip(after) {
-                        let (&decision, (&a, &b)) = values.next()?;
-                        let p = sigmoid_predict(decision, a, b)
-                            .max(min_prob)
-                            .min(1.0 - min_prob);
-                        *slot = p;
-                        // pairwise has nr_class columns per row, and i is below nr_class.
-                        #[expect(clippy::indexing_slicing, reason = "pairwise is allocated as nr_class by nr_class; i is below nr_class")]
-                        let opposite = &mut row_j[i];
-                        *opposite = 1.0 - p;
-                    }
-                }
-
-                let mut prob_estimates = vec![0.0; nr_class];
-                if nr_class == 2 {
-                    let [first, second] = prob_estimates.as_mut_slice() else {
-                        return None;
-                    };
-                    *first = *pairwise.first()?.get(1)?;
-                    *second = *pairwise.get(1)?.first()?;
-                } else {
-                    multiclass_probability(nr_class, &pairwise, &mut prob_estimates);
-                }
-
-                // Find class with highest probability
-                let mut best = 0;
-                let mut best_value = *prob_estimates.first()?;
-                for (i, &value) in prob_estimates.iter().enumerate().skip(1) {
-                    if value > best_value {
-                        best = i;
-                        best_value = value;
-                    }
-                }
-                Some(Some((f64::from(*model.label.get(best)?), prob_estimates)))
-            }
-
-            SvmType::OneClass if !model.prob_density_marks.is_empty() => {
-                let mut dec_value = [0.0];
-                let pred_result = try_predict_values(model, x, &mut dec_value)?;
-                let p = predict_one_class_probability(&model.prob_density_marks, dec_value[0]);
-                Some(Some((pred_result, vec![p, 1.0 - p])))
-            }
-
-            _ => Some(None),
+        if matches!(method, ProbabilityMethod::OnlyClass) {
+            return only_class(model);
         }
+        let mut dec_values = vec![0.0; values_per_row(model)?];
+        let label = try_predict_values(model, x, &mut dec_values)?;
+        probabilities(model, &method, label, &dec_values)
     })()
-    .ok_or("inconsistent probability model arrays or class pair counts; give prob_a and prob_b one value per class pair")
+    .map(Some)
+    .ok_or(PROBABILITY_ARRAYS)
+}
+
+/// Label and probability of a model with one class.
+fn only_class(model: &SvmModel) -> Option<(f64, Vec<f64>)> {
+    Some((f64::from(*model.label.first()?), vec![1.0]))
+}
+
+/// Turn the decision values of one row into its label and probabilities.
+fn probabilities(
+    model: &SvmModel,
+    method: &ProbabilityMethod,
+    label: f64,
+    dec_values: &[f64],
+) -> Option<(f64, Vec<f64>)> {
+    match method {
+        ProbabilityMethod::OnlyClass => only_class(model),
+        ProbabilityMethod::Pairs => pair_probabilities(model, dec_values),
+        ProbabilityMethod::Density => {
+            let p = predict_one_class_probability(&model.prob_density_marks, *dec_values.first()?);
+            Some((label, vec![p, 1.0 - p]))
+        }
+    }
+}
+
+fn pair_probabilities(model: &SvmModel, dec_values: &[f64]) -> Option<(f64, Vec<f64>)> {
+    let nr_class = model.nr_class;
+    let n_pairs = pair_count(nr_class)?;
+    let min_prob = 1e-7;
+
+    // Build pairwise probability matrix
+    let mut pairwise = vec![vec![0.0; nr_class]; nr_class];
+    let parameters = model
+        .prob_a
+        .get(..n_pairs)?
+        .iter()
+        .zip(model.prob_b.get(..n_pairs)?);
+    let mut values = dec_values.iter().zip(parameters);
+    for i in 0..nr_class {
+        let next = i.checked_add(1)?;
+        let (before, after) = pairwise.split_at_mut_checked(next)?;
+        let row_i = before.last_mut()?;
+        for (slot, row_j) in row_i.get_mut(next..)?.iter_mut().zip(after) {
+            let (&decision, (&a, &b)) = values.next()?;
+            let p = sigmoid_predict(decision, a, b)
+                .max(min_prob)
+                .min(1.0 - min_prob);
+            *slot = p;
+            // pairwise has nr_class columns per row, and i is below nr_class.
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "pairwise is allocated as nr_class by nr_class; i is below nr_class"
+            )]
+            let opposite = &mut row_j[i];
+            *opposite = 1.0 - p;
+        }
+    }
+
+    let mut prob_estimates = vec![0.0; nr_class];
+    if nr_class == 2 {
+        let [first, second] = prob_estimates.as_mut_slice() else {
+            return None;
+        };
+        *first = *pairwise.first()?.get(1)?;
+        *second = *pairwise.get(1)?.first()?;
+    } else {
+        multiclass_probability(nr_class, &pairwise, &mut prob_estimates);
+    }
+
+    // Find class with highest probability
+    let mut best = 0;
+    let mut best_value = *prob_estimates.first()?;
+    for (i, &value) in prob_estimates.iter().enumerate().skip(1) {
+        if value > best_value {
+            best = i;
+            best_value = value;
+        }
+    }
+    Some((f64::from(*model.label.get(best)?), prob_estimates))
+}
+
+/// Predict many rows in one call.
+///
+/// The result has one label or function value for each row. Every value has the same bits as the
+/// result of [`predict`]. The call computes eight rows at a time, which takes less time than eight
+/// calls for one row. With the `rayon` feature, a large call also uses several threads.
+///
+/// Rows whose nodes are not in rising order of the index, and rows for a precomputed kernel, are
+/// predicted one at a time.
+///
+/// # Panics
+///
+/// Panics if model arrays are inconsistent or class pair counts overflow. Zero rows never panic.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::predict::{predict, predict_batch};
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter { kernel_type: KernelType::Linear, ..Default::default() };
+/// let model = libsvm_rs::train::svm_train(&problem, &param);
+/// let labels = predict_batch(&model, &problem.instances);
+/// assert_eq!(labels, problem.labels);
+/// for (row, label) in problem.instances.iter().zip(&labels) {
+///     assert_eq!(predict(&model, row).to_bits(), label.to_bits());
+/// }
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+#[must_use]
+pub fn predict_batch<R: AsRef<[SvmNode]> + Sync>(model: &SvmModel, rows: &[R]) -> Vec<f64> {
+    let labels = predict_rows(model, rows, |label, _| Some(label));
+    #[expect(
+        clippy::expect_used,
+        reason = "predict_rows checks model slices and pair counts"
+    )]
+    labels.expect("prediction requires consistent model arrays and representable class pair counts; load the model with load_model or make nr_class, rho, n_sv and sv_coef agree")
+}
+
+/// Predict many rows in one call, with their decision values.
+///
+/// The result has one pair for each row: the label or function value, and the decision values in
+/// the order of [`predict_values`]. All bits are the same as in calls for one row. See
+/// [`predict_batch`] for the speed.
+///
+/// # Panics
+///
+/// Panics if model arrays are inconsistent or class pair counts overflow. Zero rows never panic.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::predict::predict_values_batch;
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter { kernel_type: KernelType::Linear, ..Default::default() };
+/// let model = libsvm_rs::train::svm_train(&problem, &param);
+/// for (label, decisions) in predict_values_batch(&model, &problem.instances) {
+///     // The model has two classes, so each row has one decision value.
+///     assert_eq!(decisions.len(), 1);
+///     assert!(label.abs() == 1.0);
+/// }
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+#[must_use]
+pub fn predict_values_batch<R: AsRef<[SvmNode]> + Sync>(
+    model: &SvmModel,
+    rows: &[R],
+) -> Vec<(f64, Vec<f64>)> {
+    let values = predict_rows(model, rows, |label, values| Some((label, values.to_vec())));
+    #[expect(
+        clippy::expect_used,
+        reason = "predict_rows checks model slices and pair counts"
+    )]
+    values.expect("prediction requires consistent model arrays and representable class pair counts; load the model with load_model or make nr_class, rho, n_sv and sv_coef agree")
+}
+
+/// Predict many rows in one call, with probability estimates.
+///
+/// The result has one pair for each row, with the same bits as [`predict_probability`]. It is
+/// `None` when the model has no probability support. See [`predict_batch`] for the speed.
+///
+/// # Panics
+///
+/// Panics if a probability model has inconsistent arrays or class pair counts overflow. Zero rows
+/// never panic.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::predict::predict_probability_batch;
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter {
+///     kernel_type: KernelType::Linear,
+///     probability: true,
+///     ..Default::default()
+/// };
+/// let model = libsvm_rs::train::svm_train(&problem, &param);
+/// let rows = predict_probability_batch(&model, &problem.instances)
+///     .ok_or(libsvm_rs::SvmError::InvalidParameter("missing probabilities".into()))?;
+/// assert_eq!(rows.len(), 4);
+/// assert!(rows.iter().all(|(_, probabilities)| probabilities.len() == 2));
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+#[must_use]
+pub fn predict_probability_batch<R: AsRef<[SvmNode]> + Sync>(
+    model: &SvmModel,
+    rows: &[R],
+) -> Option<Vec<(f64, Vec<f64>)>> {
+    let method = probability_method(model)?;
+    let results = if matches!(method, ProbabilityMethod::OnlyClass) {
+        rows.iter().map(|_| only_class(model)).collect()
+    } else {
+        predict_rows(model, rows, |label, values| {
+            probabilities(model, &method, label, values)
+        })
+    };
+    #[expect(
+        clippy::expect_used,
+        reason = "predict_rows and probabilities check probability arrays, pair counts and model slices"
+    )]
+    Some(results.expect("probability prediction requires consistent model arrays and representable class pair counts; make prob_a, prob_b, rho and n_sv agree with nr_class"))
 }
 
 #[cfg(test)]
@@ -357,6 +553,145 @@ mod tests {
             "one vote per class must keep the first label"
         );
         assert_eq!(predict(&model, &[]).to_bits(), 7.0_f64.to_bits());
+    }
+
+    /// A model without support vectors, so that each decision value is `0.0 - rho`.
+    fn model_with_rho(svm_type: SvmType, rho: f64) -> SvmModel {
+        SvmModel {
+            param: crate::SvmParameter {
+                svm_type,
+                ..Default::default()
+            },
+            nr_class: 2,
+            sv: Vec::new(),
+            sv_coef: vec![Vec::new()],
+            rho: vec![rho],
+            prob_a: Vec::new(),
+            prob_b: Vec::new(),
+            prob_density_marks: Vec::new(),
+            sv_indices: Vec::new(),
+            label: vec![7, -3],
+            n_sv: vec![0, 0],
+        }
+    }
+
+    /// Labels of the call for one row and of a block of four rows, as bits.
+    fn labels(model: &SvmModel) -> [Vec<u64>; 2] {
+        let block = predict_batch(model, &[[]; 4]);
+        [
+            vec![predict(model, &[]).to_bits(); 4],
+            block.into_iter().map(f64::to_bits).collect(),
+        ]
+    }
+
+    #[test]
+    fn a_decision_value_of_zero_counts_as_negative() {
+        // As in C: `sum>0` decides both the vote of a pair and the side of a one-class model.
+        for (svm_type, rho, expected) in [
+            (SvmType::CSvc, -1.0, 7.0_f64),
+            (SvmType::CSvc, 0.0, -3.0),
+            (SvmType::CSvc, 1.0, -3.0),
+            (SvmType::OneClass, -1.0, 1.0),
+            (SvmType::OneClass, 0.0, -1.0),
+            (SvmType::OneClass, 1.0, -1.0),
+        ] {
+            let expected = vec![expected.to_bits(); 4];
+            assert_eq!(
+                labels(&model_with_rho(svm_type, rho)),
+                [expected.clone(), expected],
+                "{svm_type:?} with rho {rho}"
+            );
+        }
+    }
+
+    #[test]
+    fn class_sizes_must_cover_the_support_vectors() {
+        let mut model = model_with_rho(SvmType::CSvc, 0.0);
+        model.sv = vec![Vec::new()];
+        model.sv_coef = vec![vec![1.0]];
+        assert_eq!(try_predict_values(&model, &[], &mut [0.0]), None);
+    }
+
+    /// Label and probabilities of the call for one row and of a block of four rows, as bits.
+    fn probability_bits(model: &SvmModel) -> Option<(u64, Vec<u64>)> {
+        let bits = |(label, values): (f64, Vec<f64>)| {
+            (
+                label.to_bits(),
+                values.into_iter().map(f64::to_bits).collect::<Vec<_>>(),
+            )
+        };
+        let one = predict_probability(model, &[]).map(bits);
+        let block = predict_probability_batch(model, &[[]; 4]);
+        assert_eq!(block.is_some(), one.is_some());
+        for result in block.into_iter().flatten() {
+            assert_eq!(Some(bits(result)), one);
+        }
+        one
+    }
+
+    fn expected(label: f64, values: &[f64]) -> (u64, Vec<u64>) {
+        (
+            label.to_bits(),
+            values.iter().map(|v| v.to_bits()).collect(),
+        )
+    }
+
+    #[test]
+    fn probabilities_need_their_arrays() {
+        for svm_type in [SvmType::CSvc, SvmType::OneClass, SvmType::EpsilonSvr] {
+            assert_eq!(probability_bits(&model_with_rho(svm_type, 0.0)), None);
+        }
+        let mut model = model_with_rho(SvmType::CSvc, 0.0);
+        model.prob_a = vec![0.0];
+        assert_eq!(probability_bits(&model), None);
+    }
+
+    #[test]
+    fn equal_probabilities_give_the_first_label() {
+        let mut model = model_with_rho(SvmType::CSvc, 0.0);
+        model.prob_a = vec![0.0];
+        model.prob_b = vec![0.0];
+        assert_eq!(probability_bits(&model), Some(expected(7.0, &[0.5, 0.5])));
+    }
+
+    #[test]
+    fn pair_probabilities_stay_away_from_zero_and_one() {
+        let mut model = model_with_rho(SvmType::CSvc, 0.0);
+        model.prob_a = vec![0.0];
+        let high = 1.0 - 1e-7;
+        model.prob_b = vec![-100.0];
+        assert_eq!(
+            probability_bits(&model),
+            Some(expected(7.0, &[high, 1.0 - high]))
+        );
+        model.prob_b = vec![100.0];
+        assert_eq!(
+            probability_bits(&model),
+            Some(expected(-3.0, &[1e-7, high]))
+        );
+    }
+
+    #[test]
+    fn a_model_with_one_class_is_certain() {
+        let mut model = model_with_rho(SvmType::CSvc, 0.0);
+        model.param.probability = true;
+        model.nr_class = 1;
+        model.label = vec![7];
+        model.n_sv = vec![0];
+        model.rho.clear();
+        model.sv_coef.clear();
+        assert_eq!(probability_bits(&model), Some(expected(7.0, &[1.0])));
+    }
+
+    #[test]
+    fn density_marks_give_the_probability_of_a_one_class_model() {
+        let mut model = model_with_rho(SvmType::OneClass, -20.0);
+        model.prob_density_marks = (0..10).map(f64::from).collect();
+        // A decision value above the last mark gets the highest probability.
+        assert_eq!(
+            probability_bits(&model),
+            Some(expected(1.0, &[0.999, 1.0 - 0.999]))
+        );
     }
 
     #[test]

@@ -18,7 +18,7 @@ use libsvm_rs::io::{
     format_17g, format_g, load_model_from_reader_with_options,
     load_problem_from_reader_with_options,
 };
-use libsvm_rs::predict::{predict, predict_probability};
+use libsvm_rs::predict::{predict_batch, predict_probability_batch};
 use libsvm_rs::{
     LoadOptions, Message, SvmError, SvmModel, SvmProblem, SvmType, regression_metrics,
     set_message_handler, svm_check_probability_model,
@@ -200,32 +200,30 @@ fn main() {
         }
     }
 
-    // Predict
-    let mut predictions = Vec::with_capacity(problem.labels.len());
-
+    // Predict all rows at once. The results have the same bits as row by row.
     let use_probability_output =
         predict_prob && matches!(svm_type, SvmType::CSvc | SvmType::NuSvc | SvmType::OneClass);
 
-    for instance in &problem.instances {
-        let predict_label = if use_probability_output {
-            let (label, probs) = predict_probability(&model, instance).unwrap_or_else(|| {
-                complain(format_args!("probability prediction failed\n"));
-                process::exit(1);
-            });
-            write_or_exit(write!(out, "{}", format_g(label)), output_file);
-            for p in &probs {
+    let predictions: Vec<f64> = if use_probability_output {
+        let results = predict_probability_batch(&model, &problem.instances).unwrap_or_else(|| {
+            complain(format_args!("probability prediction failed\n"));
+            process::exit(1);
+        });
+        for (label, probs) in &results {
+            write_or_exit(write!(out, "{}", format_g(*label)), output_file);
+            for p in probs {
                 write_or_exit(write!(out, " {}", format_g(*p)), output_file);
             }
             write_or_exit(writeln!(out), output_file);
-            label
-        } else {
-            let label = predict(&model, instance);
+        }
+        results.into_iter().map(|(label, _)| label).collect()
+    } else {
+        let labels = predict_batch(&model, &problem.instances);
+        for &label in &labels {
             write_or_exit(writeln!(out, "{}", format_17g(label)), output_file);
-            label
-        };
-
-        predictions.push(predict_label);
-    }
+        }
+        labels
+    };
 
     // Dropping the writer would discard the last write error, such as a full disk.
     write_or_exit(out.flush(), output_file);
