@@ -630,6 +630,34 @@ mod tests {
 
     #[cfg(feature = "rayon")]
     #[test]
+    fn a_large_tail_is_filled_on_threads_and_a_small_one_is_left() {
+        let x = vec![make_nodes(&[(1, 1.0), (2, 2.0)]); 40_000];
+        let kernel = Kernel::new(&x, &SvmParameter::default());
+        let fill = |part: &mut [Qfloat], first: usize| {
+            for (value, row) in part.iter_mut().zip(first..) {
+                *value = f32::from(u16::try_from(row).unwrap());
+            }
+        };
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(3)
+            .build()
+            .unwrap();
+        pool.install(|| {
+            let mut tail = vec![-1.0; 39_990];
+            assert!(fill_on_threads(&mut tail, 10, 0, &kernel, fill));
+            assert!(
+                tail.iter()
+                    .zip(10_u16..)
+                    .all(|(&v, row)| v == f32::from(row))
+            );
+            let mut tail = [-1.0; 20];
+            assert!(!fill_on_threads(&mut tail, 10, 0, &kernel, fill));
+            assert_eq!(tail, [-1.0; 20]);
+        });
+    }
+
+    #[cfg(feature = "rayon")]
+    #[test]
     fn only_a_column_with_enough_work_is_split() {
         // heart_scale: 270 rows of about 13 nodes stay on one thread and never ask for workers.
         assert_eq!(rows_per_worker(270, 21, || unreachable!()), None);

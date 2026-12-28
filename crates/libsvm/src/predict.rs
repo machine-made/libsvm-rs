@@ -62,6 +62,18 @@ pub(crate) fn try_predict_values(
     x: &[SvmNode],
     dec_values: &mut [f64],
 ) -> Option<f64> {
+    // Regression and one-class need each kernel value once, so this path does not store them.
+    if !matches!(model.param.svm_type, SvmType::CSvc | SvmType::NuSvc) {
+        let coefs = model.sv_coef.first()?.get(..model.sv.len())?;
+        let mut sum = 0.0;
+        for (&coef, sv) in coefs.iter().zip(&model.sv) {
+            sum += coef * k_function(x, sv, &model.param);
+        }
+        sum -= model.rho.first()?;
+        *dec_values.first_mut()? = sum;
+        return Some(one_value_label(model.param.svm_type, sum));
+    }
+
     let kernels: Vec<[f64; 1]> = model
         .sv
         .iter()
@@ -70,6 +82,16 @@ pub(crate) fn try_predict_values(
     let (dec_values, _) = dec_values.as_chunks_mut::<1>();
     let [label] = decide(model, &kernels, dec_values)?;
     Some(label)
+}
+
+/// Label of a row that has one decision value: its side for one-class, the value for regression.
+#[inline]
+fn one_value_label(svm_type: SvmType, sum: f64) -> f64 {
+    match svm_type {
+        SvmType::OneClass if sum > 0.0 => 1.0,
+        SvmType::OneClass => -1.0,
+        _ => sum,
+    }
 }
 
 /// Add `coef * kernel` for each support vector to the sum of each row.
@@ -102,12 +124,7 @@ pub(crate) fn decide<const N: usize>(
             let rho = model.rho.first()?;
             let sums = sums.map(|sum| sum - rho);
             *dec_values.first_mut()? = sums;
-
-            if model.param.svm_type == SvmType::OneClass {
-                Some(sums.map(|sum| if sum > 0.0 { 1.0 } else { -1.0 }))
-            } else {
-                Some(sums)
-            }
+            Some(sums.map(|sum| one_value_label(model.param.svm_type, sum)))
         }
         SvmType::CSvc | SvmType::NuSvc => {
             let nr_class = model.nr_class;
@@ -308,6 +325,17 @@ fn try_predict_probability(
     })()
     .map(Some)
     .ok_or(PROBABILITY_ARRAYS)
+}
+
+/// Predict the label of each row from its probabilities, or return `None` without them.
+pub(crate) fn probability_labels<R: AsRef<[SvmNode]> + Sync>(
+    model: &SvmModel,
+    rows: &[R],
+) -> Option<Vec<f64>> {
+    let method = probability_method(model)?;
+    predict_rows(model, rows, |label, values| {
+        probabilities(model, &method, label, values).map(|(label, _)| label)
+    })
 }
 
 /// Label and probability of a model with one class.

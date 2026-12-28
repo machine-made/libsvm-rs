@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 #define _GNU_SOURCE
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sched.h>
@@ -13,6 +14,13 @@
    KiB and forced context switches. This program is small, so the peak is that of CMD. */
 int main(int argc, char **argv) {
     if (argc < 3) return 2;
+    char *end;
+    errno = 0;
+    const long core = strtol(argv[1], &end, 10);
+    if (errno != 0 || end == argv[1] || *end != '\0' || core < 0 || core >= CPU_SETSIZE) {
+        fprintf(stderr, "launch: %s is not a core number\n", argv[1]);
+        return 2;
+    }
     struct timespec a, b;
     clock_gettime(CLOCK_MONOTONIC, &a);
     pid_t pid = fork();
@@ -20,7 +28,7 @@ int main(int argc, char **argv) {
     if (pid == 0) {
         cpu_set_t set;
         CPU_ZERO(&set);
-        CPU_SET(atoi(argv[1]), &set);
+        CPU_SET((size_t)core, &set);
         if (sched_setaffinity(0, sizeof set, &set) != 0) _exit(126);
         int out = open("/dev/null", O_WRONLY);
         if (out < 0 || dup2(out, 1) < 0) _exit(126);

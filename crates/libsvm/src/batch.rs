@@ -400,9 +400,14 @@ mod tests {
         }
     }
 
-    /// Bits of a value. Every "not a number" counts as the same, as processors may differ there.
+    /// Bits of a value. The sign of a "not a number" counts on x86-64, because the tools print it.
+    /// Other processors may choose it differently.
     fn bits(value: f64) -> u64 {
-        if value.is_nan() { f64::NAN } else { value }.to_bits()
+        if value.is_nan() && !cfg!(target_arch = "x86_64") {
+            f64::NAN.to_bits()
+        } else {
+            value.to_bits()
+        }
     }
 
     fn all_bits((label, values): &(f64, Vec<f64>)) -> (u64, Vec<u64>) {

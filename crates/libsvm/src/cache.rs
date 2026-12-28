@@ -237,6 +237,8 @@ impl Cache {
 
             // Allocate or extend
             let row = self.data[index].get_or_insert_with(Vec::new);
+            // `resize` alone may reserve more than it needs, which the limit would not count.
+            row.reserve_exact(request_len.saturating_sub(row.len()));
             row.resize(request_len, 0.0);
             self.used = self.used.saturating_add(more);
             self.len[index] = request_len;
@@ -431,6 +433,27 @@ mod tests {
         fail(&mut cache, 0, 4);
         cache.swap_index(1, 3);
         assert_eq!(cache.used, 0);
+    }
+
+    #[test]
+    fn a_shorter_request_keeps_the_whole_row() {
+        let mut cache = Cache::new(2, 1024);
+        cache.get_filled(0, 5, |part, _| part.fill(1.0));
+        assert_eq!(cache.get_filled(0, 3, |_, _| unreachable!()).len(), 3);
+        assert_eq!(cache.used, 5);
+        assert_eq!(cache.get_filled(0, 5, |_, _| unreachable!()), [1.0; 5]);
+    }
+
+    #[test]
+    fn a_growing_row_reserves_no_spare_room() {
+        let mut cache = Cache::new(1, 1024);
+        for len in [100, 101, 150] {
+            cache.get_data(0, len);
+            assert_eq!(
+                cache.data.first().unwrap().as_ref().map(Vec::capacity),
+                Some(len)
+            );
+        }
     }
 
     #[test]

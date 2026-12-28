@@ -72,6 +72,35 @@ fn prediction_writes_output_file() {
     assert_eq!(lines.lines().count(), 270);
 }
 
+/// The tool predicts and writes 4,096 rows at a time.
+#[test]
+fn a_file_longer_than_one_part_gives_every_row_in_order() {
+    let dir = unique_tmp_dir("svm-predict-parts");
+    let predict = |test: &Path, name: &str| {
+        let output_path = dir.join(name);
+        let output = Command::new(bin_path())
+            .arg(test)
+            .arg(data_file("heart_scale.model"))
+            .arg(&output_path)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let summary = String::from_utf8(output.stdout).unwrap();
+        (fs::read_to_string(&output_path).unwrap(), summary)
+    };
+    let rows = fs::read_to_string(data_file("heart_scale")).unwrap();
+    let long = dir.join("long.txt");
+    fs::write(&long, rows.repeat(16)).unwrap();
+
+    let (labels, summary) = predict(&data_file("heart_scale"), "short.out");
+    let (all_labels, long_summary) = predict(&long, "long.out");
+    assert_eq!(all_labels.lines().count(), 4320);
+    assert_eq!(all_labels, labels.repeat(16));
+    let percent = |text: &str| text.split_once('%').unwrap().0.to_owned();
+    assert_eq!(percent(&long_summary), percent(&summary));
+    assert!(long_summary.contains("/4320)"));
+}
+
 #[test]
 fn probability_flag_rejected_for_non_probability_model() {
     let dir = unique_tmp_dir("svm-predict-prob");
