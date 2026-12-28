@@ -21,8 +21,11 @@ fn workspace_root() -> PathBuf {
         .join("..")
 }
 
+/// A fresh copy of a file in `data`, so that a faulty tool can't damage the input of other tests.
 fn data_file(name: &str) -> PathBuf {
-    workspace_root().join("data").join(name)
+    let copy = unique_tmp_dir("data").join(name);
+    fs::copy(workspace_root().join("data").join(name), &copy).unwrap();
+    copy
 }
 
 fn unique_tmp_dir(tag: &str) -> PathBuf {
@@ -118,6 +121,33 @@ fn probability_flag_rejected_for_non_probability_model() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("Model does not support probability estimates"));
+}
+
+#[test]
+fn regression_probability_text_matches_libsvm() {
+    // The text and the predictions come from vendor/libsvm/svm-predict.
+    let dir = unique_tmp_dir("svm-predict-svr-prob");
+    let (data, model, predictions) = (dir.join("data"), dir.join("model"), dir.join("out"));
+    fs::write(&data, "1 1:1\n-1 2:1\n0.5 1:2 2:1\n").unwrap();
+    fs::write(&model, "svm_type epsilon_svr\nkernel_type linear\nnr_class 2\ntotal_sv 2\nrho 0.5\nprobA 0.25\nSV\n1 1:1 \n-0.5 2:2 \n").unwrap();
+    let predict = |options: &[&str]| {
+        let output = Command::new(bin_path())
+            .args(options)
+            .args([&data, &model, &predictions])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            fs::read_to_string(&predictions).unwrap(),
+            "0.5\n-1.5\n0.5\n"
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+        predict(&["-b", "1"]),
+        "Prob. model for test data: target value = predicted value + z,\nz: Laplace distribution e^(-|z|/sigma)/(2sigma),sigma=0.25\nMean squared error = 0.166667 (regression)\nSquared correlation coefficient = 0.942308 (regression)\n"
+    );
+    assert_eq!(predict(&["-b", "1", "-q"]), "");
 }
 
 #[test]
