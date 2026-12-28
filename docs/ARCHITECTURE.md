@@ -17,7 +17,8 @@ crates/libsvm/src/
   qmatrix.rs          — QMatrix trait + SvcQ, OneClassQ, SvrQ implementations
   solver.rs           — SMO solver (Standard + Nu variants, WSS3, shrinking)
   train.rs            — svm_train, solve dispatchers, class grouping
-  predict.rs          — predict, predict_values, predict_probability
+  predict.rs          — predict, predict_values, predict_probability, and a batch call for each
+  batch.rs            — kernel values of eight rows at a time, for the batch calls
   probability.rs      — Platt scaling, multiclass probability, CV-based estimation
   cross_validation.rs — svm_cross_validation (stratified + simple)
   metrics.rs          — accuracy_percentage, regression_metrics (MSE + R²)

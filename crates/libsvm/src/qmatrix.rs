@@ -38,6 +38,19 @@ fn rows_per_worker(
     (parts >= 2).then(|| rows.div_ceil(parts))
 }
 
+/// Return the rows per thread of the current pool, or `None` when one thread is faster or when this
+/// thread already works on one of several folds.
+#[cfg(feature = "rayon")]
+pub(crate) fn shares_of_work(rows: usize, visits_per_row: usize) -> Option<usize> {
+    rows_per_worker(rows, visits_per_row, || {
+        if crate::inside_parallel_fold() {
+            1
+        } else {
+            rayon::current_num_threads()
+        }
+    })
+}
+
 /// Compute the tail of column `i`, which begins at row `start`, on several threads.
 ///
 /// `fill` gets a part of the tail and the row where the part begins. Each entry depends on its own
@@ -53,14 +66,7 @@ fn fill_on_threads(
     kernel: &Kernel<'_>,
     fill: impl Fn(&mut [Qfloat], usize) + Sync,
 ) -> bool {
-    let workers = || {
-        if crate::inside_parallel_fold() {
-            1
-        } else {
-            rayon::current_num_threads()
-        }
-    };
-    let Some(share) = rows_per_worker(tail.len(), kernel.visits_per_row(i), workers) else {
+    let Some(share) = shares_of_work(tail.len(), kernel.visits_per_row(i)) else {
         return false;
     };
     split(tail, start, share, fill);

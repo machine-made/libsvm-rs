@@ -2,6 +2,8 @@
 # The opening-push-only rule is auto_incremental_review: false in the central config, which this file inherits.
 inheritance: true
 reviews:
+  # The exact default exclusion without its "!": lock files are reviewed too, like all other files.
+  path_filters: ["**/*.lock"]
   auto_review:
     enabled: true
     drafts: false

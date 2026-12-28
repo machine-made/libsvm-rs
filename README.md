@@ -58,6 +58,12 @@ remaining cases are SVR probability training on `housing_scale`, up to
 [`reference/benchmark_report.md`](reference/benchmark_report.md) and
 [`examples/comparison_summary.json`](examples/comparison_summary.json).
 
+Since then, `svm-predict-rs` predicts eight rows at a time. In a second measurement on 14
+generated problems (2026-12-27, same machine, 24 runs), it took 0.03 to 0.40 times the C time,
+with the same output. Sparse data and the linear kernel gain most. Training took 0.87 to 1.04
+times the C time. Prediction needed up to 1.7 times the memory of C. See
+[`reference/speed_memory.md`](reference/speed_memory.md).
+
 ## Parity Status
 
 The [full-precision report](parity/parity_ulp.json) compares 392 trained models
@@ -204,7 +210,7 @@ cargo build --release -p svm-train-rs -p svm-predict-rs -p svm-scale-rs
 
 ```rust
 use libsvm_rs::io::{load_problem, save_model, load_model};
-use libsvm_rs::predict::{predict, predict_values};
+use libsvm_rs::predict::{predict, predict_batch, predict_values};
 use libsvm_rs::train::svm_train;
 use libsvm_rs::{KernelType, SvmParameter, SvmParameterBuilder, SvmType};
 use std::path::Path;
@@ -236,6 +242,9 @@ let model = svm_train(&problem, &param);
 // Predict a single instance
 let label = predict(&model, &problem.instances[0]);
 println!("predicted label: {label}");
+
+// Predict many rows in one call, with the same result for each row
+let labels = predict_batch(&model, &problem.instances);
 
 // Get decision values (useful for ranking or custom thresholds)
 let mut dec_values = vec![0.0f64; model.nr_class * (model.nr_class - 1) / 2];
@@ -429,7 +438,7 @@ This confirms the drift comes from training numerics, not prediction logic.
 | Differential | `reference/differential_results.json`, `reference/differential_report.md` |
 | Tolerance | `reference/tolerance_policy.md` |
 | Coverage | `reference/coverage_report.md` |
-| Performance | `reference/benchmark_results.json`, `reference/benchmark_report.md` |
+| Performance | `reference/benchmark_results.json`, `reference/benchmark_report.md`, `reference/speed_memory.md` |
 | Datasets | `reference/dataset_manifest.json`, `data/generated/` |
 | Security | `deny.toml`, `crates/libsvm/fuzz/README.md`, `CHANGELOG.md` |
 
