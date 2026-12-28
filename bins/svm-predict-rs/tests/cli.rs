@@ -145,6 +145,8 @@ fn probability_output_has_one_header_for_all_parts() {
 fn a_write_error_after_the_first_part_is_an_error() {
     use std::io::{BufRead, BufReader};
     use std::process::Stdio;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::time::Duration;
 
     let dir = unique_tmp_dir("svm-predict-late-error");
     let (data, model, pipe) = (dir.join("data"), dir.join("model"), dir.join("pipe"));
@@ -157,18 +159,39 @@ fn a_write_error_after_the_first_part_is_an_error() {
             .unwrap()
             .success()
     );
-    let tool = Command::new(bin_path())
+    let mut tool = Command::new(bin_path())
         .args([&data, &model, &pipe])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let reader = BufReader::new(fs::File::open(&pipe).unwrap());
-    assert_eq!(reader.lines().take(5000).flatten().count(), 5000);
+    // Opening the pipe waits for the tool. A tool that stops before that must not stop the test.
+    let (sender, lines) = channel();
+    let reader_end = pipe.clone();
+    std::thread::spawn(move || {
+        let reader = BufReader::new(fs::File::open(reader_end).unwrap());
+        let count = reader.lines().take(5000).map_while(Result::ok).count();
+        sender.send(count).unwrap();
+    });
+    let mut count = Err(RecvTimeoutError::Timeout);
+    for _ in 0..20 {
+        let ended = tool.try_wait().unwrap().is_some();
+        // After the tool ends, its reader still has this second for the last lines.
+        count = lines.recv_timeout(Duration::from_secs(1));
+        if count.is_ok() || ended {
+            break;
+        }
+    }
+    if count.is_err() {
+        // The tool has ended already, or it hangs.
+        tool.kill().unwrap();
+    }
+    fs::remove_file(&pipe).unwrap();
 
     let output = tool.wait_with_output().unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(count, Ok(5000), "{stderr}");
     assert!(stderr.contains("pipe"), "{stderr}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(!stdout.contains("Accuracy"), "{stdout}");

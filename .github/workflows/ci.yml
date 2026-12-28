@@ -113,6 +113,9 @@ jobs:
         env:
           SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
         run: |
+          # A fault can make a loop that asks for memory without end. That ended a whole
+          # part once. With 6 GiB for each process, only the faulty test stops.
+          ulimit -v 6291456
           code=0
           cargo mutants $MUTANTS --jobs 4 --shard "$SHARD" --sharding round-robin --output "$RUNNER_TEMP/part" || code=$?
           case "$code" in
