@@ -449,10 +449,8 @@ mod tests {
         let mut cache = Cache::new(1, 1024);
         for len in [100, 101, 150] {
             cache.get_data(0, len);
-            assert_eq!(
-                cache.data.first().unwrap().as_ref().map(Vec::capacity),
-                Some(len)
-            );
+            let row = cache.data.first().and_then(Option::as_ref);
+            assert_eq!(row.map(Vec::capacity), Some(len));
         }
     }
 
