@@ -13,7 +13,7 @@
     )
 )]
 
-use crate::predict::{predict_batch, predict_probability_batch};
+use crate::predict::{predict_batch, probability_labels};
 use crate::train::svm_train;
 use crate::types::{SvmModel, SvmNode, SvmParameter, SvmProblem, SvmType};
 use crate::util::{group_classes, shuffle_range};
@@ -24,9 +24,9 @@ use rayon::prelude::*;
 fn predict_cv_targets(model: &SvmModel, param: &SvmParameter, rows: &[&[SvmNode]]) -> Vec<f64> {
     if param.probability
         && matches!(param.svm_type, SvmType::CSvc | SvmType::NuSvc)
-        && let Some(predictions) = predict_probability_batch(model, rows)
+        && let Some(labels) = probability_labels(model, rows)
     {
-        return predictions.into_iter().map(|(label, _)| label).collect();
+        return labels;
     }
     predict_batch(model, rows)
 }
@@ -612,5 +612,26 @@ mod tests {
         assert_eq!(vote_label, 1.0);
         assert_eq!(prob_label, -1.0);
         assert_eq!(predict_cv_targets(&model, &param, &[&x]), [prob_label]);
+
+        // Five rows on both sides, so that a block runs and the order of the results counts.
+        // Labels are small whole numbers, which `f64` holds exactly, so there is no tolerance.
+        let rows = [3.0, -3.0, 2.0, -2.0, 1.0].map(|value| vec![SvmNode { index: 1, value }]);
+        let mut model = model;
+        model.sv_coef = vec![vec![1.0, 1.0]];
+        model.rho = vec![0.0];
+        let rows = rows.each_ref().map(Vec::as_slice);
+        let (up, down) = (
+            vec![1.0, -1.0, 1.0, -1.0, 1.0],
+            vec![-1.0, 1.0, -1.0, 1.0, -1.0],
+        );
+        assert_eq!(predict_cv_targets(&model, &param, &rows), down);
+        // Without probabilities in the parameters or in the model, the votes decide.
+        let without = SvmParameter {
+            probability: false,
+            ..param.clone()
+        };
+        assert_eq!(predict_cv_targets(&model, &without, &rows), up);
+        model.prob_a.clear();
+        assert_eq!(predict_cv_targets(&model, &param, &rows), up);
     }
 }

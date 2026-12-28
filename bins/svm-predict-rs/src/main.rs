@@ -28,6 +28,9 @@ use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
 use std::process;
 
+/// Rows that are predicted before their results are written, so that few results wait in memory.
+const ROWS_AT_ONCE: usize = 4096;
+
 // The user named both files on the command line, so neither has a size limit, as in C.
 fn load_model(path: &str) -> Result<SvmModel, SvmError> {
     let reader = BufReader::new(File::open(path)?);
@@ -200,30 +203,32 @@ fn main() {
         }
     }
 
-    // Predict all rows at once. The results have the same bits as row by row.
+    // Predict and write part by part. The results have the same bits as row by row.
     let use_probability_output =
         predict_prob && matches!(svm_type, SvmType::CSvc | SvmType::NuSvc | SvmType::OneClass);
 
-    let predictions: Vec<f64> = if use_probability_output {
-        let results = predict_probability_batch(&model, &problem.instances).unwrap_or_else(|| {
-            complain(format_args!("probability prediction failed\n"));
-            process::exit(1);
-        });
-        for (label, probs) in &results {
-            write_or_exit(write!(out, "{}", format_g(*label)), output_file);
-            for p in probs {
-                write_or_exit(write!(out, " {}", format_g(*p)), output_file);
+    let mut predictions: Vec<f64> = Vec::with_capacity(problem.instances.len());
+    for rows in problem.instances.chunks(ROWS_AT_ONCE) {
+        if use_probability_output {
+            let results = predict_probability_batch(&model, rows).unwrap_or_else(|| {
+                complain(format_args!("probability prediction failed\n"));
+                process::exit(1);
+            });
+            for (label, probs) in results {
+                write_or_exit(write!(out, "{}", format_g(label)), output_file);
+                for p in probs {
+                    write_or_exit(write!(out, " {}", format_g(p)), output_file);
+                }
+                write_or_exit(writeln!(out), output_file);
+                predictions.push(label);
             }
-            write_or_exit(writeln!(out), output_file);
+        } else {
+            for label in predict_batch(&model, rows) {
+                write_or_exit(writeln!(out, "{}", format_17g(label)), output_file);
+                predictions.push(label);
+            }
         }
-        results.into_iter().map(|(label, _)| label).collect()
-    } else {
-        let labels = predict_batch(&model, &problem.instances);
-        for &label in &labels {
-            write_or_exit(writeln!(out, "{}", format_17g(label)), output_file);
-        }
-        labels
-    };
+    }
 
     // Dropping the writer would discard the last write error, such as a full disk.
     write_or_exit(out.flush(), output_file);

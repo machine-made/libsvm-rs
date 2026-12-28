@@ -181,7 +181,7 @@ fn sparse_sq_dist(x: &[SvmNode], y: &[SvmNode]) -> f64 {
     clippy::cast_sign_loss,
     reason = "C converts the same signed values at these points"
 )]
-// Not inlined, because the RBF kernel took up to 7% more time inside the loop of `predict`.
+// Not inlined, because the RBF kernel took more time inside the loop of `predict`.
 #[inline(never)]
 pub fn k_function(x: &[SvmNode], y: &[SvmNode], param: &SvmParameter) -> f64 {
     match param.kernel_type {

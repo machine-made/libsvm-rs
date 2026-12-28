@@ -630,6 +630,36 @@ mod tests {
 
     #[cfg(feature = "rayon")]
     #[test]
+    #[expect(clippy::unwrap_used, reason = "a pool of three threads can start")]
+    fn a_large_tail_is_filled_on_threads_and_a_small_one_is_left() {
+        let x = vec![make_nodes(&[(1, 1.0), (2, 2.0)]); 40_000];
+        let kernel = Kernel::new(&x, &SvmParameter::default());
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(3)
+            .build()
+            .unwrap();
+        pool.install(|| {
+            let mut tail = vec![0.0; 39_990];
+            let calls = std::sync::atomic::AtomicUsize::new(0);
+            // Each entry gets the number of its row. `f32` holds these numbers exactly, so the
+            // comparison has no tolerance.
+            let fill = |part: &mut [Qfloat], first: usize| {
+                calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                for (value, row) in part.iter_mut().zip(first..) {
+                    *value = f32::from(u16::try_from(row).unwrap());
+                }
+            };
+            assert!(fill_on_threads(&mut tail, 10, 0, &kernel, fill));
+            assert_eq!(tail, (10_u16..40_000).map(f32::from).collect::<Vec<_>>());
+            assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 3);
+            let mut tail = [0.0; 20];
+            assert!(!fill_on_threads(&mut tail, 10, 0, &kernel, fill));
+            assert_eq!(tail, [0.0; 20]);
+        });
+    }
+
+    #[cfg(feature = "rayon")]
+    #[test]
     fn only_a_column_with_enough_work_is_split() {
         // heart_scale: 270 rows of about 13 nodes stay on one thread and never ask for workers.
         assert_eq!(rows_per_worker(270, 21, || unreachable!()), None);

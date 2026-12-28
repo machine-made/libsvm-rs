@@ -20,7 +20,7 @@ while [[ $# -gt 0 && $1 != -- ]]; do versions+=("$1"); shift; done
 mkdir -p "$out"; out=$(cd "$out" && pwd)
 build=$(mktemp -d "${TMPDIR:-/tmp}/speed-build.XXXXXX")
 trap 'rm -rf "$build"' EXIT
-unset RUSTFLAGS CARGO_TARGET_DIR CARGO_BUILD_TARGET CFLAGS CXXFLAGS
+unset RUSTFLAGS CARGO_TARGET_DIR CARGO_BUILD_TARGET CFLAGS CXXFLAGS CXX
 gcc -O2 -Wall -o "$build/launch" "$here/launch.c"
 
 tools=()

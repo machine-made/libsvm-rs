@@ -4,11 +4,11 @@
 
 - Added `Debug` for `Kernel`, `Cache`, `SvcQ`, `OneClassQ` and `SvrQ`
 - Added parallel training to the `rayon` feature: several threads compute one large kernel column. The model stays the same in every bit. A small column stays on one thread and does not start the global thread pool
-- Added `predict_batch`, `predict_values_batch` and `predict_probability_batch`, which predict many rows in one call. They compute eight rows at a time and take less time than calls for one row. The results stay the same in every bit. With the `rayon` feature, a large call uses several threads
+- Added `predict_batch`, `predict_values_batch` and `predict_probability_batch`, which predict many rows in one call. They compute eight rows at a time and take less time than many calls for one row. Fewer than four rows, precomputed kernels and rows whose features are not in rising order still go one by one. The results stay the same in every bit. With the `rayon` feature, a large call uses several threads
 - Fixed `SvcQ` and `OneClassQ` returning zeros for a column after a caught panic in `get_q`. A length above the number of rows causes such a panic. The next call now computes the column again
-- Fixed the memory limit of `Cache` after a request for a column longer than the whole limit; the limit grew, and the cache then kept too many columns
-- Improved the speed of training and prediction, because the kernel loops make fewer checks; results stay the same in every bit
-- Improved the speed of `svm-predict-rs`, of cross-validation and of probability training, which now predict with the new batch calls
+- Fixed the memory limit of `Cache` after a request for a column longer than the whole limit; the limit grew, and the cache then kept too many columns. The limit now also covers the spare room of a column that grows
+- Improved the speed of training and prediction for dense data, because the kernel loops make fewer checks; results stay the same in every bit
+- Improved the speed of `svm-predict-rs`, which now predicts with the new batch calls; cross-validation and probability training use them too
 - Improved the memory use of loaded rows, which no longer keep spare room
 - Changed the minimum Rust version from 1.85 to 1.88
 
