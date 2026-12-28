@@ -14,9 +14,13 @@
 
 use std::borrow::Cow;
 
+use crate::error::SvmError;
+use crate::io::validate_model;
 use crate::qmatrix::{OneClassQ, SvcQ, SvrQ};
 use crate::solver::{SolutionInfo, Solver, SolverVariant};
-use crate::types::{SvmModel, SvmNode, SvmParameter, SvmProblem, SvmType};
+use crate::types::{
+    KernelType, SvmModel, SvmNode, SvmParameter, SvmProblem, SvmType, check_parameter,
+};
 use crate::util::group_classes;
 
 /// Internal decision function result from one binary sub-problem.
@@ -420,7 +424,7 @@ fn count_nonzero(nonzero: &[bool], start: usize, len: usize) -> Option<usize> {
 /// Nu-SVC divides by the margin it finds. A margin of zero, for example when both
 /// classes hold the same rows, gives a model with NaN or infinity, as in C. Its
 /// predictions have no meaning, and [`load_model`](crate::io::load_model) rejects
-/// its file. Check that every value of `rho` is finite.
+/// its file. Check that every value of `rho` is finite, or call [`try_svm_train`].
 ///
 /// ```
 /// use libsvm_rs::train::svm_train;
@@ -475,6 +479,110 @@ pub fn svm_train(problem: &SvmProblem, param: &SvmParameter) -> SvmModel {
     // Both paths check row lengths, counts and class slices before using them.
     #[expect(clippy::expect_used, reason = "private training paths check row lengths, counts and class slices")]
     model.expect("training requires consistent row lengths and offsets, representable counts, and at most 2^53 solver rows. Pass one label per instance and at least one row for classification")
+}
+
+/// Check everything that training needs: parameters, labels and each row.
+pub(crate) fn check_training_input(
+    problem: &SvmProblem,
+    param: &SvmParameter,
+) -> Result<(), SvmError> {
+    check_parameter(problem, param)?;
+    for (row, nodes) in (1usize..).zip(&problem.instances) {
+        if let Some(first) = nodes.first()
+            && first.index < 0
+        {
+            return Err(SvmError::InvalidParameter(format!(
+                "feature index {} of row {row} is negative; use 0 or more",
+                first.index
+            )));
+        }
+        for pair in nodes.windows(2) {
+            if let [before, after] = pair
+                && after.index <= before.index
+            {
+                return Err(SvmError::InvalidParameter(format!(
+                    "feature indices of row {row} must be ascending: {} follows {}",
+                    after.index, before.index
+                )));
+            }
+        }
+    }
+    if param.kernel_type == KernelType::Precomputed {
+        check_precomputed_columns(&problem.instances)?;
+    }
+    Ok(())
+}
+
+/// Check that each row of a precomputed kernel holds the column of each sample.
+///
+/// The kernel reads column `n` at position `n` of the row, so no column may be missing before it.
+/// `check_parameter` has checked the serial number of each row.
+fn check_precomputed_columns(rows: &[Vec<SvmNode>]) -> Result<(), SvmError> {
+    let last = rows
+        .iter()
+        .filter_map(|row| row.first())
+        .map(|node| node.value)
+        .fold(0.0, f64::max);
+    for (row, nodes) in (1usize..).zip(rows) {
+        let mut found = nodes.iter().map(|node| node.index);
+        let missing = (0..=i32::MAX)
+            .take_while(|&column| f64::from(column) <= last)
+            .find(|&column| found.next() != Some(column));
+        if let Some(column) = missing {
+            return Err(SvmError::InvalidParameter(format!(
+                "precomputed kernel row {row} has no value for sample {column}; write each column from 1 to {last}, also a zero"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Train an SVM model, or say what is wrong with the input or the model.
+///
+/// The model has the same bits as the model of [`svm_train`] at the same place in the random
+/// stream. This call needs no separate [`check_parameter`]. A model that it returns passes the
+/// checks of [`load_model`](crate::io::load_model) on its content.
+///
+/// # Errors
+///
+/// Returns [`SvmError::InvalidParameter`] before training when:
+///
+/// - [`check_parameter`] rejects the problem or the parameters
+/// - the feature indices of a row are negative or not in rising order
+/// - a row of a precomputed kernel lacks the column of a sample
+///
+/// Returns [`SvmError::ModelFormatError`] after training when the model has no meaning. For
+/// example, ν-SVC can find a margin of zero, which makes `rho` NaN.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::train::try_svm_train;
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let mut problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter { kernel_type: KernelType::Linear, ..Default::default() };
+/// assert_eq!(try_svm_train(&problem, &param)?.class_count(), 2);
+/// problem.labels.pop();
+/// let error = try_svm_train(&problem, &param).err().map(|e| e.to_string());
+/// assert_eq!(
+///     error.as_deref(),
+///     Some("invalid parameter: labels length (3) does not match instance length (4)"),
+/// );
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+pub fn try_svm_train(problem: &SvmProblem, param: &SvmParameter) -> Result<SvmModel, SvmError> {
+    check_training_input(problem, param)?;
+    let model = svm_train(problem, param);
+    if model.param.svm_type == SvmType::NuSvc
+        && let Some(rho) = model.rho.iter().find(|rho| !rho.is_finite())
+    {
+        return Err(SvmError::ModelFormatError(format!(
+            "nu-SVC found a margin of zero, so rho is {rho} and the model has no meaning; use C-SVC for this data"
+        )));
+    }
+    validate_model(&model)?;
+    Ok(model)
 }
 
 fn train_regression_or_one_class(problem: &SvmProblem, param: &SvmParameter) -> Option<SvmModel> {
