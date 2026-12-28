@@ -24,7 +24,7 @@ Each number is the Rust result divided by the C result. Below `1.0`, Rust takes 
 - Date and machine: 2026-12-27, Linux, AMD Ryzen 9 9900X, rustc 1.101.0, g++ 16.2.1.
 - C: the vendored LIBSVM 3.37, built with its own Makefile.
 - Row by row: commit `5ff9300`. Batch and training: commit `4432285`, a state of the batch calls
-  before their merge. The merged commit `BATCHC` differs from it only in the call for one row, where
+  before their merge. The merged commit `4d0e212` differs from it only in the call for one row, where
   the compiler no longer inlines the kernel function.
 - Data: random numbers around one centre per class. Dense problems have 16 features. The problems
   that are 80% filled have 20 features, and those that are 5% filled have 1,000.
@@ -48,7 +48,7 @@ whole test file. That is at most a few MiB here, and more for a larger file.
 ## Repeat it
 
 ```bash
-bash scripts/speed_memory/run.sh . out 2 rowbyrow=5ff9300 batch=BATCHC
+bash scripts/speed_memory/run.sh . out 2 rowbyrow=5ff9300 batch=4d0e212
 ```
 
 `out` is a new directory and `2` is the core. The run needs Linux, git, gcc, g++,
