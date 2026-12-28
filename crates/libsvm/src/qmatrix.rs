@@ -640,12 +640,18 @@ mod tests {
             .unwrap();
         pool.install(|| {
             let mut tail = vec![0.0; 39_990];
+            let calls = std::sync::atomic::AtomicUsize::new(0);
+            // Each entry gets the number of its row. `f32` holds these numbers exactly, so the
+            // comparison has no tolerance.
             let fill = |part: &mut [Qfloat], first: usize| {
-                assert!(first >= 10);
-                part.fill(1.0);
+                calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                for (value, row) in part.iter_mut().zip(first..) {
+                    *value = f32::from(u16::try_from(row).unwrap());
+                }
             };
             assert!(fill_on_threads(&mut tail, 10, 0, &kernel, fill));
-            assert_eq!(tail, vec![1.0; 39_990]);
+            assert_eq!(tail, (10_u16..40_000).map(f32::from).collect::<Vec<_>>());
+            assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 3);
             let mut tail = [0.0; 20];
             assert!(!fill_on_threads(&mut tail, 10, 0, &kernel, fill));
             assert_eq!(tail, [0.0; 20]);

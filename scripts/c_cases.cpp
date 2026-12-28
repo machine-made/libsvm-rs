@@ -127,4 +127,5 @@ int main() {
             lines.push_back(line);
         }
     }
+    if (std::fflush(stdout) != 0 || std::ferror(stdout) != 0) return 1;
 }

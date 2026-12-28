@@ -195,13 +195,14 @@ def measure(
             if (work / f"{name}.{suffix}").read_bytes() != want:
                 sys.exit(f"STOP: {title}: {name} writes {kind} that differ from {base}")
 
-    result.update(features=features, filled=share)
+    result.update(features=features, filled=share, same_results_as_base=False)
     result["train_rows"] = sized(data, SEED, train(base), args.train_seconds)
     train_runs = timed("train", train)
     same("model files", "model")
     result["test_rows"] = sized(test, SEED + 1, predict(base), args.predict_seconds)
     predict_runs = timed("predict", predict)
     same("predictions", "out")
+    result["same_results_as_base"] = True
     return train_runs, predict_runs
 
 

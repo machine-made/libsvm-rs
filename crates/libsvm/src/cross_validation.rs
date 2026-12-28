@@ -614,6 +614,7 @@ mod tests {
         assert_eq!(predict_cv_targets(&model, &param, &[&x]), [prob_label]);
 
         // Five rows on both sides, so that a block runs and the order of the results counts.
+        // Labels are small whole numbers, which `f64` holds exactly, so there is no tolerance.
         let rows = [3.0, -3.0, 2.0, -2.0, 1.0].map(|value| vec![SvmNode { index: 1, value }]);
         let mut model = model;
         model.sv_coef = vec![vec![1.0, 1.0]];

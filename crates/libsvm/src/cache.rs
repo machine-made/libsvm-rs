@@ -438,6 +438,7 @@ mod tests {
 
     #[test]
     fn a_shorter_request_keeps_the_whole_row() {
+        // No tolerance: the cache stores these values and never computes with them.
         let mut cache = Cache::new(2, 1024);
         cache.get_filled(0, 5, |part, _| part.fill(1.0));
         assert_eq!(cache.get_filled(0, 3, |_, _| unreachable!()).len(), 3);
