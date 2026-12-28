@@ -170,7 +170,8 @@ fn train_model(input: &str, options: &[&str]) -> String {
 
 #[test]
 fn options_give_the_libsvm_reference_model() {
-    // The models come from vendor/libsvm/svm-train with the same options.
+    // The models come from vendor/libsvm/svm-train with the same options. The comparison is
+    // exact (zero tolerance), because the tool promises the model files of C.
     let cases: [(&str, &str, &[&str], &str); 5] = [
         (
             "automatic gamma",
@@ -212,7 +213,8 @@ fn options_give_the_libsvm_reference_model() {
 fn cross_validation_takes_the_automatic_gamma_from_the_whole_file() {
     // The numbers come from vendor/libsvm/svm-train with the same options. Feature 4 is in
     // one row only, so the rows of one fold alone would give another gamma. Each of the 8
-    // folds holds one row, so the random order of the rows does not matter.
+    // folds holds one row, so the random order of the rows does not matter. The comparison
+    // is exact (zero tolerance), because the tool promises the text of C.
     let dir = unique_tmp_dir("svm-train-cv-gamma");
     let data_path = dir.join("input");
     fs::write(

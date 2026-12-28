@@ -122,8 +122,14 @@ int main() {
     while (more) {
         std::string line;
         more = static_cast<bool>(std::getline(std::cin, line));
+        // std::cin reads through stdin, which alone knows about a read error. The case that
+        // was being read is not complete then.
+        if (!more && std::ferror(stdin) != 0) return 1;
         if (!more || line.rfind("case ", 0) == 0) {
-            if (!options.empty()) run(options, lines);
+            if (!options.empty()) {
+                if (lines.empty()) return 1; // The input broke off after the header.
+                run(options, lines);
+            }
             lines.clear();
             if (more) {
                 const std::size_t start = line.find(" -");
@@ -134,6 +140,5 @@ int main() {
             lines.push_back(line);
         }
     }
-    // std::cin reads through stdin, which alone knows about a read error.
-    if (std::ferror(stdin) != 0 || std::fflush(stdout) != 0 || std::ferror(stdout) != 0) return 1;
+    if (std::fflush(stdout) != 0 || std::ferror(stdout) != 0) return 1;
 }
