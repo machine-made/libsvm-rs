@@ -78,9 +78,17 @@ jobs:
       - run: cargo +${{ matrix.rust }} test --locked --all-features
 
   mutants:
-    name: Mutation Testing
+    name: Mutation Testing (part ${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # One job for all mutants reached its limit of 240 minutes. To change the
+        # number of parts, change only this list.
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      MUTANTS: --workspace --all-features --cargo-arg=--locked
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -91,67 +99,62 @@ jobs:
         run: make -C vendor/libsvm
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --locked
-      # cargo-mutants exits 2 when a mutant survives, so the score steps below
-      # report the result and enforce the ratchet instead of failing here.
+      # The complete list, to prove later that the parts leave no mutant out.
+      - name: List all mutants
+        run: |
+          mkdir "$RUNNER_TEMP/part"
+          cargo mutants $MUTANTS --list --json > "$RUNNER_TEMP/part/all-mutants.json"
+      # Round-robin spreads slow mutants over all parts. cargo-mutants exits with 2
+      # when a mutant survives and with 3 when one times out; the score counts both.
+      # All other codes are failures.
       - name: Run cargo-mutants
-        id: mutants
-        continue-on-error: true
-        run: cargo mutants --workspace --all-features --cargo-arg=--locked --jobs 4
-      - name: Report mutation score
-        if: always()
-        id: score
-        run: |
-          python3 - <<'PY'
-          import json, os, sys
-          path = "mutants.out/outcomes.json"
-          if not os.path.exists(path):
-              print(f"missing {path}; cargo-mutants did not run", file=sys.stderr)
-              sys.exit(1)
-          with open(path) as f:
-              data = json.load(f)
-          with open("mutants.out/mutants.json") as f:
-              listed = json.load(f)
-          if data["total_mutants"] != len(listed):
-              print(
-                  f"incomplete mutation run: {data['total_mutants']} "
-                  f"of {len(listed)} mutants tested",
-                  file=sys.stderr,
-              )
-              sys.exit(1)
-          caught, missed = data["caught"], data["missed"]
-          timeout, total = data["timeout"], data["total_mutants"]
-          denom = caught + missed + timeout
-          score = round(100.0 * caught / denom, 2) if denom else 0.0
-          line = (
-              f"Mutation score: {score}% "
-              f"(caught={caught}, missed={missed}, timeout={timeout}, "
-              f"unviable={data['unviable']}, total={total})"
-          )
-          print(line)
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-              f.write(line + "\n")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-              f.write(f"score={score}\n")
-          PY
-      # The full run on 2026-12-10 measured 50.03%; keep this gate red until
-      # tests catch enough survivors to meet the 60% target.
-      - name: Enforce minimum mutation score
-        if: always()
         env:
-          SCORE: ${{ steps.score.outputs.score }}
-          MINIMUM: "60"
+          SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
         run: |
-          test -n "$SCORE" || { echo "no mutation score reported"; exit 1; }
-          awk -v s="$SCORE" -v m="$MINIMUM" 'BEGIN { exit !(s >= m) }' \
-            || { echo "mutation score ${SCORE}% is below minimum ${MINIMUM}%"; exit 1; }
-          echo "mutation score ${SCORE}% >= minimum ${MINIMUM}%"
-      - name: Upload mutation output
+          code=0
+          cargo mutants $MUTANTS --jobs 4 --shard "$SHARD" --sharding round-robin --output "$RUNNER_TEMP/part" || code=$?
+          case "$code" in
+            0|2|3) ;;
+            *) echo "cargo-mutants failed with exit code $code"; exit "$code" ;;
+          esac
+      - name: Upload the results of this part
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: mutants-out
-          path: mutants.out/
+          name: mutants-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/part/
           if-no-files-found: ignore
+          # A part that runs again replaces its first results.
+          overwrite: true
+
+  mutation-score:
+    name: Mutation Testing
+    needs: mutants
+    # Without this, a failed part would skip this job instead of making it red.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: mutants-part-*
+          path: parts
+      # The full run on 2026-12-10 measured 50.03%; keep this gate red until
+      # tests catch enough survivors to meet the 60% target.
+      - name: Combine the parts and enforce the minimum mutation score
+        run: |
+          set -o pipefail
+          python3 scripts/mutation_score.py parts --minimum 60 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check that every part finished
+        if: always()
+        env:
+          RESULT: ${{ needs.mutants.result }}
+        run: |
+          echo "result of the parts: $RESULT"
+          test "$RESULT" = success
 
   fuzz:
     name: Fuzz (parse_model, parse_problem)
