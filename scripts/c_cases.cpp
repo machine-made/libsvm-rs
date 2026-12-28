@@ -13,6 +13,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 static void print(const char *text) { std::fputs(text, stdout); }
@@ -59,6 +60,7 @@ static void run(const std::string &options, const std::vector<std::string> &line
         rows.emplace_back();
         while (fields >> field) {
             const std::size_t colon = field.find(':');
+            if (colon == std::string::npos) std::exit(1);
             const int index = std::atoi(field.c_str());
             rows.back().push_back({index, std::atof(field.c_str() + colon + 1)});
             if (index > max_index) max_index = index;
@@ -78,9 +80,11 @@ static void run(const std::string &options, const std::vector<std::string> &line
     svm_model *model = svm_train(&problem, &p);
     std::fflush(stdout);
     char path[] = "/tmp/c_cases_model_XXXXXX";
-    std::fclose(fdopen(mkstemp(path), "w"));
+    const int descriptor = mkstemp(path);
+    if (descriptor < 0 || close(descriptor) != 0) std::exit(1);
     if (svm_save_model(path, model) != 0) std::exit(1);
     FILE *file = std::fopen(path, "r");
+    if (file == nullptr) std::exit(1);
     for (int c; (c = std::fgetc(file)) != EOF;) std::putchar(c);
     std::fclose(file);
     std::remove(path);

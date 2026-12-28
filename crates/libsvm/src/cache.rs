@@ -222,6 +222,7 @@ impl Cache {
             if let Some(row) = self.data[index].as_mut() {
                 self.used = self.used.saturating_sub(row.len().saturating_sub(old_len));
                 row.truncate(old_len);
+                row.shrink_to_fit();
             }
 
             // Evict LRU entries until we have enough space.
@@ -452,6 +453,12 @@ mod tests {
             let row = cache.data.first().and_then(Option::as_ref);
             assert_eq!(row.map(Vec::capacity), Some(len));
         }
+        // A shorter retry after an unfinished fill gives the rest of the room back.
+        fail(&mut cache, 0, 200);
+        cache.get_filled(0, 160, |part, _| part.fill(1.0));
+        let row = cache.data.first().and_then(Option::as_ref);
+        assert_eq!(row.map(Vec::capacity), Some(160));
+        assert_eq!(cache.used, 160);
     }
 
     #[test]

@@ -127,7 +127,13 @@ fn small_problems_train_and_predict_like_c() {
         // The other cases need `exp`, `tanh` or `rand`, which differ between systems.
         let everywhere =
             !options.contains("-t 2") && !options.contains("-t 3") && !options.contains("-b 1");
-        if everywhere || cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        if everywhere
+            || cfg!(all(
+                target_os = "linux",
+                target_arch = "x86_64",
+                target_env = "gnu"
+            ))
+        {
             let (_, expected) = expected.split_once('\n').unwrap();
             let text = output(options, rows);
             // With threads, the messages of several folds arrive in any order.
