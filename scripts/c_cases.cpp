@@ -81,10 +81,13 @@ static void run(const std::string &options, const std::vector<std::string> &line
     std::fflush(stdout);
     char path[] = "/tmp/c_cases_model_XXXXXX";
     const int descriptor = mkstemp(path);
-    if (descriptor < 0 || close(descriptor) != 0) std::exit(1);
-    if (svm_save_model(path, model) != 0) std::exit(1);
-    FILE *file = std::fopen(path, "r");
-    if (file == nullptr) std::exit(1);
+    if (descriptor < 0) std::exit(1);
+    const bool saved = close(descriptor) == 0 && svm_save_model(path, model) == 0;
+    FILE *file = saved ? std::fopen(path, "r") : nullptr;
+    if (file == nullptr) {
+        std::remove(path);
+        std::exit(1);
+    }
     for (int c; (c = std::fgetc(file)) != EOF;) std::putchar(c);
     std::fclose(file);
     std::remove(path);
@@ -127,5 +130,6 @@ int main() {
             lines.push_back(line);
         }
     }
-    if (std::fflush(stdout) != 0 || std::ferror(stdout) != 0) return 1;
+    // std::cin reads through stdin, which alone knows about a read error.
+    if (std::ferror(stdin) != 0 || std::fflush(stdout) != 0 || std::ferror(stdout) != 0) return 1;
 }

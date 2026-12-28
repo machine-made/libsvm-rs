@@ -104,6 +104,76 @@ fn a_file_longer_than_one_part_gives_every_row_in_order() {
     assert!(long_summary.contains("/4320)"));
 }
 
+const PROBABILITY_MODEL: &str = "svm_type c_svc\nkernel_type linear\nnr_class 2\ntotal_sv 2\nrho 0.25\nlabel 1 -1\nprobA -1.5\nprobB 0.125\nnr_sv 1 1\nSV\n1 1:1 \n-1 2:1 \n";
+
+/// The tool predicts 4,096 rows at a time, so these files end before, at and after a part.
+#[test]
+fn probability_output_has_one_header_for_all_parts() {
+    let dir = unique_tmp_dir("svm-predict-prob-parts");
+    let (data, model, predictions) = (dir.join("data"), dir.join("model"), dir.join("out"));
+    fs::write(&model, PROBABILITY_MODEL).unwrap();
+    let rows = ["1 1:0.5 2:-1\n", "-1 1:-2 2:0.75\n", "1 2:3\n"];
+    let predict = |count: usize| {
+        let text: String = rows.iter().copied().cycle().take(count).collect();
+        fs::write(&data, text).unwrap();
+        let output = Command::new(bin_path())
+            .args(["-b", "1", "-q"])
+            .args([&data, &model, &predictions])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        fs::read_to_string(&predictions).unwrap()
+    };
+    // The text comes from vendor/libsvm/svm-predict.
+    let short = predict(3);
+    assert_eq!(
+        short,
+        "labels 1 -1\n1 0.851953 0.148047\n-1 0.00970848 0.990292\n-1 0.00669285 0.993307\n"
+    );
+    let (header, results) = short.split_once('\n').unwrap();
+    for count in [4095, 4096, 4097] {
+        let expected: Vec<&str> = std::iter::once(header)
+            .chain(results.lines().cycle().take(count))
+            .collect();
+        assert!(predict(count).lines().eq(expected), "{count} rows");
+    }
+}
+
+/// The reader takes the first part and closes. The rest does not fit into the pipe.
+#[cfg(unix)]
+#[test]
+fn a_write_error_after_the_first_part_is_an_error() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let dir = unique_tmp_dir("svm-predict-late-error");
+    let (data, model, pipe) = (dir.join("data"), dir.join("model"), dir.join("pipe"));
+    fs::write(&model, PROBABILITY_MODEL).unwrap();
+    fs::write(&data, "1 1:0.5 2:-1\n".repeat(100_000)).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let tool = Command::new(bin_path())
+        .args([&data, &model, &pipe])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let reader = BufReader::new(fs::File::open(&pipe).unwrap());
+    assert_eq!(reader.lines().take(5000).flatten().count(), 5000);
+
+    let output = tool.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("pipe"), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains("Accuracy"), "{stdout}");
+}
+
 #[test]
 fn probability_flag_rejected_for_non_probability_model() {
     let dir = unique_tmp_dir("svm-predict-prob");
