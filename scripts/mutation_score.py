@@ -2,9 +2,14 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Combine the parts of a mutation test into one score.
 
-Each folder in the input folder belongs to one part. It holds `all-mutants.json`,
-the list of all mutants of the source, and `mutants.out/outcomes.json`, the results
-of the part. The parts together must test each mutant of the list exactly once.
+Each folder in the input folder belongs to one part. It holds:
+
+- `versions.txt`: the versions of the tools,
+- `all-mutants.json`: the list of all mutants of the source,
+- `mutants.out/outcomes.json`: the results of the part.
+
+All parts must use the same versions. Together they must test each mutant of the
+list exactly once.
 """
 
 from __future__ import annotations
@@ -27,12 +32,15 @@ class IncompleteRunError(Exception):
     """The parts do not make one complete run."""
 
 
-def read_part(folder: Path) -> tuple[list[str], dict[str, str]]:
-    """Return the names of all mutants, and the result of each mutant of this part."""
-    listed = [mutant["name"] for mutant in json.loads((folder / "all-mutants.json").read_text())]
+def read_part(folder: Path) -> tuple[str, list[str], dict[str, str]]:
+    """Return the versions, the names of all mutants, and the results of this part."""
+    versions = (folder / "versions.txt").read_text(encoding="utf-8")
+    mutants = json.loads((folder / "all-mutants.json").read_text(encoding="utf-8"))
+    listed = [mutant["name"] for mutant in mutants]
+    outcomes = json.loads((folder / "mutants.out/outcomes.json").read_text(encoding="utf-8"))
     baseline = None
     results: dict[str, str] = {}
-    for outcome in json.loads((folder / "mutants.out/outcomes.json").read_text())["outcomes"]:
+    for outcome in outcomes["outcomes"]:
         scenario, summary = outcome["scenario"], outcome["summary"]
         if scenario == "Baseline":
             if baseline is not None:
@@ -47,20 +55,23 @@ def read_part(folder: Path) -> tuple[list[str], dict[str, str]]:
         results[name] = RESULTS[summary]
     if baseline != "Success":
         raise IncompleteRunError(f"the tests without a mutant ended with {baseline}")
-    return listed, results
+    return versions, listed, results
 
 
 def combine(root: Path) -> Counter[str]:
     """Count the results of all parts, and check that no mutant is absent."""
     expected: list[str] | None = None
+    first_versions = ""
     results: dict[str, str] = {}
     for folder in sorted(path for path in root.iterdir() if path.is_dir()):
         try:
-            listed, part = read_part(folder)
+            versions, listed, part = read_part(folder)
         except (OSError, ValueError, KeyError, TypeError, IncompleteRunError) as error:
             raise IncompleteRunError(f"{folder.name}: {error!r}") from error
         if expected is None:
-            expected = listed
+            expected, first_versions = listed, versions
+        if versions != first_versions:
+            raise IncompleteRunError(f"{folder.name}: its tools have other versions")
         if listed != expected:
             raise IncompleteRunError(f"{folder.name}: its list of mutants differs")
         if twice := results.keys() & part.keys():

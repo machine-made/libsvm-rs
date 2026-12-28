@@ -99,10 +99,12 @@ jobs:
         run: make -C vendor/libsvm
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --locked
-      # The complete list, to prove later that the parts leave no mutant out.
+      # The complete list proves later that the parts leave no mutant out. The versions
+      # prove that a part that ran again used the same tools.
       - name: List all mutants
         run: |
           mkdir "$RUNNER_TEMP/part"
+          { rustc --version; cargo mutants --version; } > "$RUNNER_TEMP/part/versions.txt"
           cargo mutants $MUTANTS --list --json > "$RUNNER_TEMP/part/all-mutants.json"
       # Round-robin spreads slow mutants over all parts. cargo-mutants exits with 2
       # when a mutant survives and with 3 when one times out; the score counts both.
