@@ -35,6 +35,8 @@ def read_part(folder: Path) -> tuple[list[str], dict[str, str]]:
     for outcome in json.loads((folder / "mutants.out/outcomes.json").read_text())["outcomes"]:
         scenario, summary = outcome["scenario"], outcome["summary"]
         if scenario == "Baseline":
+            if baseline is not None:
+                raise IncompleteRunError("the tests without a mutant have two results")
             baseline = summary
             continue
         name = scenario["Mutant"]["name"]
@@ -81,7 +83,14 @@ def main() -> int:
     """Print the score. Return 1 for an incomplete run or a score below the minimum."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="folder with one folder for each part")
-    parser.add_argument("--minimum", type=int, required=True, help="lowest score, in percent")
+    parser.add_argument(
+        "--minimum",
+        type=int,
+        choices=range(101),
+        metavar="PERCENT",
+        required=True,
+        help="lowest score, 0 to 100",
+    )
     args = parser.parse_args()
     try:
         count = combine(args.folder)

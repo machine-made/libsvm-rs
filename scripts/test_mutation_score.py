@@ -90,6 +90,17 @@ class MutationScoreTests(unittest.TestCase):
         self.part(1, {}, baseline="Failure")
         self.assert_red("the tests without a mutant ended with Failure")
 
+    def test_two_results_without_a_mutant_are_red(self) -> None:
+        path = self.root / "part-1/mutants.out/outcomes.json"
+        data = json.loads(path.read_text())
+        data["outcomes"].insert(0, {"scenario": "Baseline", "summary": "Failure"})
+        path.write_text(json.dumps(data))
+        self.assert_red("the tests without a mutant have two results")
+
+    def test_minimum_outside_0_to_100_is_refused(self) -> None:
+        self.assertEqual(self.run_script(minimum=-1).returncode, 2)
+        self.assertEqual(self.run_script(minimum=101).returncode, 2)
+
     def test_different_lists_are_red(self) -> None:
         self.part(1, {"b": "Timeout", "d": "Unviable", "f": "CaughtMutant"}, listed=ALL[1:])
         self.assert_red("part-1: its list of mutants differs")
