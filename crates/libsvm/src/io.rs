@@ -1646,6 +1646,19 @@ mod tests {
     }
 
     #[test]
+    fn validate_model_rejects_features_out_of_order() {
+        let mut model = load_model(&data_dir().join("heart_scale.model")).unwrap();
+        let [first, second, ..] = model.sv.first_mut().unwrap().as_mut_slice() else {
+            unreachable!("a row of heart_scale has many features");
+        };
+        std::mem::swap(&mut first.index, &mut second.index);
+        assert!(matches!(
+            validate_model(&model),
+            Err(SvmError::ModelFormatError(message)) if message.contains("must be ascending")
+        ));
+    }
+
+    #[test]
     fn save_model_to_writer_rejects_short_coefficient_row() {
         let mut model = load_model(&data_dir().join("heart_scale.model")).unwrap();
         model.sv_coef.first_mut().unwrap().clear();
