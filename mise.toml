@@ -26,6 +26,9 @@ cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo clippy --locked --all-targets --features rayon -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
+# The C programs come from the proven original only, never from older object files.
+python3 scripts/reference_source.py check vendor/libsvm
+make -C vendor/libsvm clean
 make -C vendor/libsvm
 cargo build --locked --all-targets --all-features
 cargo nextest run --locked --all-features

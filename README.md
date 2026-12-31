@@ -371,7 +371,8 @@ Upstream parity is locked to LIBSVM `v337` (December 2025) via `reference/libsvm
 # 1. Validate that the upstream lock file is consistent
 bash scripts/check_libsvm_reference_lock.sh
 
-# 2. Build the pinned upstream C reference binary and record provenance
+# 2. Prove that vendor/libsvm equals the pinned upstream commit, build the C
+#    reference from it and record provenance
 bash scripts/setup_reference_libsvm.sh
 
 # 3. Run differential verification
@@ -434,7 +435,7 @@ This confirms the drift comes from training numerics, not prediction logic.
 
 | Category | Files |
 |----------|-------|
-| Lock & provenance | `reference/libsvm_upstream_lock.json`, `reference/reference_provenance.json`, `reference/reference_build_report.md` |
+| Lock & provenance | `reference/libsvm_upstream_lock.json`, `reference/libsvm_upstream_objects.json`, `reference/reference_provenance.json`, `reference/reference_build_report.md` |
 | Differential | `reference/differential_results.json`, `reference/differential_report.md` |
 | Tolerance | `reference/tolerance_policy.md` |
 | Coverage | `reference/coverage_report.md` |
