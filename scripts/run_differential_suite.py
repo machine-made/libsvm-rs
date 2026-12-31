@@ -677,8 +677,9 @@ def main() -> None:
 
     ensure_prereqs(root)
 
-    rust_train = root / "target" / "release" / "svm-train-rs"
-    rust_predict = root / "target" / "release" / "svm-predict-rs"
+    rust_bin = root / (os.environ.get("CARGO_TARGET_DIR") or "target") / "release"
+    rust_train = rust_bin / "svm-train-rs"
+    rust_predict = rust_bin / "svm-predict-rs"
     c_train = root / ".tmp" / "reference_upstream" / "libsvm" / "svm-train"
     c_predict = root / ".tmp" / "reference_upstream" / "libsvm" / "svm-predict"
     tmp_dir = root / ".tmp" / "differential_suite"

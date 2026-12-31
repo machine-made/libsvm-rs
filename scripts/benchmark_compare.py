@@ -376,8 +376,9 @@ def main() -> None:
     # Ensure precomputed datasets exist.
     run(["python3", str(scripts_dir / "generate_precomputed_datasets.py")], quiet=True)
 
-    rust_train = root / "target" / "release" / "svm-train-rs"
-    rust_predict = root / "target" / "release" / "svm-predict-rs"
+    rust_bin = root / (os.environ.get("CARGO_TARGET_DIR") or "target") / "release"
+    rust_train = rust_bin / "svm-train-rs"
+    rust_predict = rust_bin / "svm-predict-rs"
     c_train = root / "vendor" / "libsvm" / "svm-train"
     c_predict = root / "vendor" / "libsvm" / "svm-predict"
 
