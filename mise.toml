@@ -1,6 +1,7 @@
 [tools]
 cargo-deny = "0.22.3"
 cargo-nextest = "0.9.154"
+uv = "0.13.12"
 
 [tasks.check]
 description = "Run the lint, test, reference and quick parity checks, on GitHub and on your machine"
@@ -12,6 +13,10 @@ set -euo pipefail
 export CXX="g++ -ffp-contract=off"
 if [ "$(uname -m)" = x86_64 ]; then CXX="$CXX -march=x86-64"; fi
 python3 scripts/check_rules.py .
+uvx ruff@0.17.6 check .
+uvx ruff@0.17.6 format --check .
+# The baseline lists the findings from before this check. Only shorten it.
+uvx ty@1.5.0 check --error-on-warning --baseline scripts/ty-baseline.json
 cargo tree --locked --all-features >/dev/null
 cargo deny --locked check
 cargo fmt --all -- --check

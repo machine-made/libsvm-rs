@@ -138,10 +138,14 @@ def read_cv_accuracy(
 def read_nonempty_lines(path: Path) -> List[str]:
     if not path.exists():
         return []
-    return [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    return [
+        ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()
+    ]
 
 
-def collect_label_mismatches(ref_path: Path, rust_path: Path) -> Tuple[Optional[str], int]:
+def collect_label_mismatches(
+    ref_path: Path, rust_path: Path
+) -> Tuple[Optional[str], int]:
     a = read_nonempty_lines(ref_path)
     b = read_nonempty_lines(rust_path)
     if len(a) != len(b):
@@ -184,7 +188,7 @@ def compare_scalar_file(
         if diff > max(abs_tol, rel_tol * scale):
             return (
                 f"line {i}: c={xv} rust={yv} "
-                f"diff={diff:.3e} rel={diff/scale:.3e} "
+                f"diff={diff:.3e} rel={diff / scale:.3e} "
                 f"> max({abs_tol:.1e}, {rel_tol:.1e}*scale)"
             )
     return None
@@ -244,7 +248,9 @@ def compare_probability_file(
         ra = a[line_no].split()
         rb = b[line_no].split()
         if len(ra) != len(rb):
-            return f"line {line_no+1}: token-count mismatch c={len(ra)} rust={len(rb)}"
+            return (
+                f"line {line_no + 1}: token-count mismatch c={len(ra)} rust={len(rb)}"
+            )
         if not ra:
             continue
 
@@ -252,23 +258,23 @@ def compare_probability_file(
             la = float(ra[0])
             lb = float(rb[0])
         except ValueError:
-            return f"line {line_no+1}: non-numeric predicted label"
+            return f"line {line_no + 1}: non-numeric predicted label"
         if la != lb:
-            return f"line {line_no+1}: predicted label mismatch c={la} rust={lb}"
+            return f"line {line_no + 1}: predicted label mismatch c={la} rust={lb}"
 
         for col in range(1, len(ra)):
             try:
                 va = float(ra[col])
                 vb = float(rb[col])
             except ValueError:
-                return f"line {line_no+1}, col {col+1}: non-numeric probability"
+                return f"line {line_no + 1}, col {col + 1}: non-numeric probability"
             diff = abs(va - vb)
             scale = max(abs(va), abs(vb), 1e-15)
             threshold = max(abs_tol, rel_tol * scale)
             if diff > threshold:
                 return (
-                    f"line {line_no+1}, col {col+1}: c={va} rust={vb} "
-                    f"diff={diff:.3e} rel={diff/scale:.3e} > threshold={threshold:.3e}"
+                    f"line {line_no + 1}, col {col + 1}: c={va} rust={vb} "
+                    f"diff={diff:.3e} rel={diff / scale:.3e} > threshold={threshold:.3e}"
                 )
     return None
 
@@ -309,7 +315,9 @@ def max_rho_relative_diff(c_path: Path, r_path: Path) -> Optional[float]:
     return max_rel
 
 
-def parse_model_sv_rows(path: Path) -> Tuple[int, List[Tuple[List[float], Tuple[str, ...]]]]:
+def parse_model_sv_rows(
+    path: Path,
+) -> Tuple[int, List[Tuple[List[float], Tuple[str, ...]]]]:
     lines = path.read_text(encoding="utf-8").splitlines()
     header = parse_model_header(path)
     nr_class_vals = header.get("nr_class")
@@ -346,12 +354,17 @@ def sv_payload_equivalent_within_tol(
         return False, f"payload parse failed: {exc}"
 
     if c_coef_count != r_coef_count:
-        return False, f"sv coefficient-count mismatch c={c_coef_count} rust={r_coef_count}"
+        return (
+            False,
+            f"sv coefficient-count mismatch c={c_coef_count} rust={r_coef_count}",
+        )
     if len(c_rows) != len(r_rows):
         return False, f"sv row-count mismatch c={len(c_rows)} rust={len(r_rows)}"
 
     max_coef_diff = 0.0
-    for idx, ((c_coef, c_tokens), (r_coef, r_tokens)) in enumerate(zip(c_rows, r_rows), start=1):
+    for idx, ((c_coef, c_tokens), (r_coef, r_tokens)) in enumerate(
+        zip(c_rows, r_rows), start=1
+    ):
         if c_tokens != r_tokens:
             return False, f"sv feature row mismatch at row {idx}"
         for ca, cb in zip(c_coef, r_coef):
@@ -387,7 +400,10 @@ def maybe_warn_targeted_svr_drift(
     if stats_err or stats is None:
         return None
 
-    if stats["max_rel"] > cfg["max_rel_tol_warn"] or stats["max_abs"] > cfg["max_abs_tol_warn"]:
+    if (
+        stats["max_rel"] > cfg["max_rel_tol_warn"]
+        or stats["max_abs"] > cfg["max_abs_tol_warn"]
+    ):
         return None
 
     sv_ok, sv_reason = sv_payload_equivalent_within_tol(
@@ -483,7 +499,7 @@ def compare_model_header(
                 if diff > threshold:
                     return (
                         f"key {key}[{i}]: c={fa} rust={fb} diff={diff:.3e} "
-                        f"rel={diff/scale:.3e} > threshold={threshold:.3e}"
+                        f"rel={diff / scale:.3e} > threshold={threshold:.3e}"
                     )
         else:
             if va != vb:
@@ -558,7 +574,9 @@ def datasets(root: Path, scope: str) -> List[DatasetEntry]:
         )
 
     if scope == "full":
-        manifest = json.loads((root / "reference" / "dataset_manifest.json").read_text(encoding="utf-8"))
+        manifest = json.loads(
+            (root / "reference" / "dataset_manifest.json").read_text(encoding="utf-8")
+        )
         for d in manifest["datasets"]:
             items.append(
                 DatasetEntry(
@@ -583,9 +601,17 @@ def datasets(root: Path, scope: str) -> List[DatasetEntry]:
 
 
 def ensure_prereqs(root: Path) -> None:
-    subprocess.run(["bash", str(root / "scripts" / "setup_reference_libsvm.sh")], check=True)
-    subprocess.run(["python3", str(root / "scripts" / "generate_precomputed_datasets.py")], check=True)
-    subprocess.run(["python3", str(root / "scripts" / "generate_differential_datasets.py")], check=True)
+    subprocess.run(
+        ["bash", str(root / "scripts" / "setup_reference_libsvm.sh")], check=True
+    )
+    subprocess.run(
+        ["python3", str(root / "scripts" / "generate_precomputed_datasets.py")],
+        check=True,
+    )
+    subprocess.run(
+        ["python3", str(root / "scripts" / "generate_differential_datasets.py")],
+        check=True,
+    )
     subprocess.run(
         [
             "cargo",
@@ -668,7 +694,14 @@ def main() -> None:
         for svm_type in svm_types:
             for kernel in kernels:
                 for profile in profiles:
-                    cases.append(Case(dataset=ds, svm_type=svm_type, kernel=kernel, profile=profile))
+                    cases.append(
+                        Case(
+                            dataset=ds,
+                            svm_type=svm_type,
+                            kernel=kernel,
+                            profile=profile,
+                        )
+                    )
 
     cases.extend(
         [
@@ -749,16 +782,18 @@ def main() -> None:
                 output.write_text(value + "\n", encoding="utf-8")
             diff = "; ".join(errors) if errors else compare_label_file(c_pred, r_pred)
             status = "fail" if diff else "pass"
-            result_cases.append({
-                "id": case.id,
-                "dataset": case.dataset.rel_path,
-                "svm_type": case.svm_type,
-                "kernel": case.kernel,
-                "profile": case.profile,
-                "folds": case.folds,
-                "status": status,
-                "reason": diff or "cross-validation accuracy matches C",
-            })
+            result_cases.append(
+                {
+                    "id": case.id,
+                    "dataset": case.dataset.rel_path,
+                    "svm_type": case.svm_type,
+                    "kernel": case.kernel,
+                    "profile": case.profile,
+                    "folds": case.folds,
+                    "status": status,
+                    "reason": diff or "cross-validation accuracy matches C",
+                }
+            )
             counts[status] += 1
             continue
 
@@ -801,7 +836,9 @@ def main() -> None:
             counts["fail"] += 1
             continue
 
-        c_pred_rc, c_pred_err = run_cmd([str(c_predict), "-q", str(data_path), str(c_model), str(c_pred)])
+        c_pred_rc, c_pred_err = run_cmd(
+            [str(c_predict), "-q", str(data_path), str(c_model), str(c_pred)]
+        )
         r_pred_rc, r_pred_err = run_cmd(
             [str(rust_predict), "-q", str(data_path), str(r_model), str(r_pred)]
         )
@@ -826,7 +863,9 @@ def main() -> None:
         nonprob_warning: Optional[str] = None
         label_mismatch_count = 0
         if case.svm_type <= 2:
-            nonprob_diff, label_mismatch_count = collect_label_mismatches(c_pred, r_pred)
+            nonprob_diff, label_mismatch_count = collect_label_mismatches(
+                c_pred, r_pred
+            )
         else:
             nonprob_diff = compare_scalar_file(
                 c_pred,
@@ -846,7 +885,8 @@ def main() -> None:
                 if (
                     sv_ok
                     and rho_rel is not None
-                    and rho_rel <= TOLERANCE_POLICY["soft_fail"]["oneclass_rho_rel_tol_warn"]
+                    and rho_rel
+                    <= TOLERANCE_POLICY["soft_fail"]["oneclass_rho_rel_tol_warn"]
                     and label_mismatch_count
                     <= TOLERANCE_POLICY["soft_fail"]["oneclass_label_mismatches_max"]
                 ):
@@ -935,7 +975,16 @@ def main() -> None:
         # Probability branch: 0,1,3,4
         prob_warning: Optional[str] = None
         if case.svm_type in (0, 1, 3, 4):
-            prob_opts = ["-q", "-b", "1", "-s", str(case.svm_type), "-t", str(case.kernel), *extra]
+            prob_opts = [
+                "-q",
+                "-b",
+                "1",
+                "-s",
+                str(case.svm_type),
+                "-t",
+                str(case.kernel),
+                *extra,
+            ]
             c_prob_train_rc, c_prob_train_err = run_cmd(
                 [str(c_train), *prob_opts, str(data_path), str(c_prob_model)]
             )
@@ -1007,8 +1056,12 @@ def main() -> None:
                     prob_diff = compare_probability_file(
                         c_prob_pred,
                         r_prob_pred,
-                        rel_tol=TOLERANCE_POLICY["probability_classification_values"]["rel_tol"],
-                        abs_tol=TOLERANCE_POLICY["probability_classification_values"]["abs_tol"],
+                        rel_tol=TOLERANCE_POLICY["probability_classification_values"][
+                            "rel_tol"
+                        ],
+                        abs_tol=TOLERANCE_POLICY["probability_classification_values"][
+                            "abs_tol"
+                        ],
                     )
                 else:
                     prob_diff = compare_scalar_file(
@@ -1018,7 +1071,10 @@ def main() -> None:
                         abs_tol=TOLERANCE_POLICY["nonprob_scalar"]["abs_tol"],
                     )
                 if prob_diff:
-                    if case.svm_type in (0, 1) and is_probability_predicted_label_mismatch(prob_diff):
+                    if case.svm_type in (
+                        0,
+                        1,
+                    ) and is_probability_predicted_label_mismatch(prob_diff):
                         rec = {
                             "id": case.id,
                             "dataset": case.dataset.rel_path,
@@ -1036,16 +1092,28 @@ def main() -> None:
                 prob_model_diff = compare_model_header(
                     c_prob_model,
                     r_prob_model,
-                    rel_tol_standard=TOLERANCE_POLICY["model_header_standard"]["rel_tol"],
-                    abs_tol_standard=TOLERANCE_POLICY["model_header_standard"]["abs_tol"],
-                    rel_tol_probability=TOLERANCE_POLICY["model_header_probability"]["rel_tol"],
-                    abs_tol_probability=TOLERANCE_POLICY["model_header_probability"]["abs_tol"],
+                    rel_tol_standard=TOLERANCE_POLICY["model_header_standard"][
+                        "rel_tol"
+                    ],
+                    abs_tol_standard=TOLERANCE_POLICY["model_header_standard"][
+                        "abs_tol"
+                    ],
+                    rel_tol_probability=TOLERANCE_POLICY["model_header_probability"][
+                        "rel_tol"
+                    ],
+                    abs_tol_probability=TOLERANCE_POLICY["model_header_probability"][
+                        "abs_tol"
+                    ],
                 )
                 if prob_model_diff:
                     if prob_warning:
-                        prob_warning += f"; probability model header differs: {prob_model_diff}"
+                        prob_warning += (
+                            f"; probability model header differs: {prob_model_diff}"
+                        )
                     else:
-                        prob_warning = f"probability model header differs: {prob_model_diff}"
+                        prob_warning = (
+                            f"probability model header differs: {prob_model_diff}"
+                        )
 
         warnings = [w for w in (nonprob_warning, prob_warning) if w]
         if warnings:

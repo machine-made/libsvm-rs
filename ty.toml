@@ -1,0 +1,6 @@
+[environment]
+extra-paths = ["scripts", "examples/common"]
+
+[src]
+include = ["scripts", "examples", "reference"]
+exclude = ["vendor"]

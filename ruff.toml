@@ -1,0 +1,6 @@
+# The files in vendor/ are the original LIBSVM and stay as they are.
+extend-exclude = ["vendor"]
+
+[lint]
+# Syntax errors and the pyflakes rules: these find real faults.
+select = ["E9", "F"]
