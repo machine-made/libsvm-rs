@@ -499,7 +499,8 @@ fn try_binary_svc_probability(
 /// probability estimate in (0, 1).
 /// Counts from manually supplied slices above 2^53 round when converted to `f64`.
 ///
-/// Matches LIBSVM's `predict_one_class_probability`.
+/// Matches LIBSVM's `predict_one_class_probability`, with one difference on purpose: a decision value
+/// equal to the highest mark gets `0.999`, as every value above that mark does. C returns `0`.
 ///
 /// # Example
 ///

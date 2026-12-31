@@ -387,14 +387,6 @@
         "lineCount": 1
       }
     ],
-    "scripts/compare_tool_bytes.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 48,
-        "lineCount": 1
-      }
-    ],
     "scripts/generate_differential_datasets.py": [
       {
         "rule": "invalid-argument-type",
