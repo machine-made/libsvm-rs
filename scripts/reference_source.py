@@ -48,8 +48,10 @@ NOT_VENDORED = frozenset(
         "windows",
     }
 )
-# `make` writes these next to the sources. `copy` never copies them.
-BUILD_PRODUCTS = frozenset({"svm.o", "svm-predict", "svm-scale", "svm-train"})
+# `make` and `make lib` write these next to the sources. `copy` never copies them.
+BUILD_PRODUCTS = frozenset(
+    {"libsvm.so.4", "svm.o", "svm-predict", "svm-scale", "svm-train"}
+)
 
 
 class SourceError(Exception):
