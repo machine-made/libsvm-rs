@@ -1,6 +1,8 @@
 [tools]
 cargo-deny = "0.22.3"
 cargo-nextest = "0.9.154"
+uv = "0.13.12"
+bun = "latest"
 
 [tasks.check]
 description = "Run the lint, test, reference and quick parity checks, on GitHub and on your machine"
@@ -12,12 +14,21 @@ set -euo pipefail
 export CXX="g++ -ffp-contract=off"
 if [ "$(uname -m)" = x86_64 ]; then CXX="$CXX -march=x86-64"; fi
 python3 scripts/check_rules.py .
+uvx ruff@0.17.6 check .
+uvx ruff@0.17.6 format --check .
+# The baseline lists the findings from before this check. Only shorten it.
+uvx ty@1.5.0 check --error-on-warning --baseline scripts/ty-baseline.json
+bun fmt --no-script --check examples/integrations/wasm_inference/benchmark_node.cjs
+bun lint --no-script --type-aware --max-warnings=0 examples/integrations/wasm_inference/benchmark_node.cjs
 cargo tree --locked --all-features >/dev/null
 cargo deny --locked check
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo clippy --locked --all-targets --features rayon -- -D warnings
 cargo clippy --locked --all-targets --no-default-features -- -D warnings
+# The C programs come from the proven original only, never from older object files.
+python3 scripts/reference_source.py check vendor/libsvm
+make -C vendor/libsvm clean
 make -C vendor/libsvm
 cargo build --locked --all-targets --all-features
 cargo nextest run --locked --all-features

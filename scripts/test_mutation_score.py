@@ -35,13 +35,19 @@ class MutationScoreTests(unittest.TestCase):
         folder = self.root / f"part-{number}"
         (folder / "mutants.out").mkdir(parents=True, exist_ok=True)
         (folder / "versions.txt").write_text("rustc 1\n")
-        (folder / "all-mutants.json").write_text(json.dumps([{"name": name} for name in listed]))
-        outcomes: list[dict[str, object]] = [{"scenario": "Baseline", "summary": baseline}]
+        (folder / "all-mutants.json").write_text(
+            json.dumps([{"name": name} for name in listed])
+        )
+        outcomes: list[dict[str, object]] = [
+            {"scenario": "Baseline", "summary": baseline}
+        ]
         outcomes += [
             {"scenario": {"Mutant": {"name": name}}, "summary": summary}
             for name, summary in results.items()
         ]
-        (folder / "mutants.out/outcomes.json").write_text(json.dumps({"outcomes": outcomes}))
+        (folder / "mutants.out/outcomes.json").write_text(
+            json.dumps({"outcomes": outcomes})
+        )
 
     def run_script(self, minimum: int = 60) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -109,7 +115,9 @@ class MutationScoreTests(unittest.TestCase):
         self.assert_red("part-1: its tools have other versions")
 
     def test_different_lists_are_red(self) -> None:
-        self.part(1, {"b": "Timeout", "d": "Unviable", "f": "CaughtMutant"}, listed=ALL[1:])
+        self.part(
+            1, {"b": "Timeout", "d": "Unviable", "f": "CaughtMutant"}, listed=ALL[1:]
+        )
         self.assert_red("part-1: its list of mutants differs")
 
     def test_mutant_in_two_parts_is_red(self) -> None:

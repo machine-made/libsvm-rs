@@ -37,7 +37,9 @@ def read_part(folder: Path) -> tuple[str, list[str], dict[str, str]]:
     versions = (folder / "versions.txt").read_text(encoding="utf-8")
     mutants = json.loads((folder / "all-mutants.json").read_text(encoding="utf-8"))
     listed = [mutant["name"] for mutant in mutants]
-    outcomes = json.loads((folder / "mutants.out/outcomes.json").read_text(encoding="utf-8"))
+    outcomes = json.loads(
+        (folder / "mutants.out/outcomes.json").read_text(encoding="utf-8")
+    )
     baselines = []
     results: dict[str, str] = {}
     for outcome in outcomes["outcomes"]:
@@ -91,7 +93,9 @@ def combine(root: Path) -> Counter[str]:
 def main() -> int:
     """Print the score. Return 1 for an incomplete run or a score below the minimum."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, help="folder with one folder for each part")
+    parser.add_argument(
+        "folder", type=Path, help="folder with one folder for each part"
+    )
     parser.add_argument(
         "--minimum",
         type=int,

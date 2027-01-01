@@ -4,6 +4,10 @@
 //   g++ -O3 -o /tmp/c_cases scripts/c_cases.cpp vendor/libsvm/svm.cpp
 //   /tmp/c_cases < crates/libsvm/tests/c_cases/cases.txt > crates/libsvm/tests/c_cases/expected.txt
 //
+// Run it with glibc 2.43 or older. Since glibc 2.44, tanh is correctly rounded and a few cases with
+// the sigmoid kernel end in other digits: put those cases, each with its line "case N", from a
+// run with glibc 2.44 or newer into expected_rounded_tanh.txt.
+//
 // For each case: the messages of the training, the model file, and for each row the decision
 // values and then the label and the probabilities, if the model has them. All cases run in one
 // process, because the training of probabilities uses rand().

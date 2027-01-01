@@ -23,7 +23,16 @@ from typing import Any, NoReturn
 
 VERSION = 1
 FAILURE_CAP = 10
-TOLERANCE_KEYS = {"rtol", "atol", "ulp", "reason", "precision", "signed_zero", "kind", "value"}
+TOLERANCE_KEYS = {
+    "rtol",
+    "atol",
+    "ulp",
+    "reason",
+    "precision",
+    "signed_zero",
+    "kind",
+    "value",
+}
 SPECIAL = {
     "nan": math.nan,
     "infinity": math.inf,
@@ -200,7 +209,9 @@ def collect_fields(document: object, role: str) -> dict[str, Series]:
     return found
 
 
-def shape_gap(name: str, left: list[tuple[str, str]], right: list[tuple[str, str]]) -> str | None:
+def shape_gap(
+    name: str, left: list[tuple[str, str]], right: list[tuple[str, str]]
+) -> str | None:
     width = max(len(left), len(right))
     for index in range(width):
         a = left[index] if index < len(left) else None
@@ -255,11 +266,21 @@ def parse_tolerance(raw: object, where: str) -> Tolerance:
             f"Use only {sorted(TOLERANCE_KEYS)}."
         )
     if "kind" in raw or "value" in raw:
-        if raw.get("kind") != "ulp" or type(raw.get("value")) is not int or raw["value"] < 0:
-            reject(f"The tolerance {where} requires kind=ulp and a nonnegative integer value.")
+        if (
+            raw.get("kind") != "ulp"
+            or type(raw.get("value")) is not int
+            or raw["value"] < 0
+        ):
+            reject(
+                f"The tolerance {where} requires kind=ulp and a nonnegative integer value."
+            )
         if any(key in raw for key in ("ulp", "rtol", "atol")):
-            reject(f"The tolerance {where} mixes kind/value with legacy tolerance keys.")
-        raw = {key: value for key, value in raw.items() if key not in ("kind", "value")} | {"ulp": raw["value"]}
+            reject(
+                f"The tolerance {where} mixes kind/value with legacy tolerance keys."
+            )
+        raw = {
+            key: value for key, value in raw.items() if key not in ("kind", "value")
+        } | {"ulp": raw["value"]}
     reason = raw.get("reason")
     if not isinstance(reason, str) or not reason.strip():
         reject(
@@ -276,7 +297,9 @@ def parse_tolerance(raw: object, where: str) -> Tolerance:
             continue
         value = raw[key]
         if isinstance(value, bool) or not isinstance(value, int | float):
-            reject(f"The tolerance {where}.{key} must be a finite number, zero or more.")
+            reject(
+                f"The tolerance {where}.{key} must be a finite number, zero or more."
+            )
         try:
             number = float(value)
         except OverflowError:
@@ -287,7 +310,9 @@ def parse_tolerance(raw: object, where: str) -> Tolerance:
                 "Use a finite number and run the compare again."
             )
         if number < 0:
-            reject(f"The tolerance {where}.{key} must be a finite number, zero or more.")
+            reject(
+                f"The tolerance {where}.{key} must be a finite number, zero or more."
+            )
         if key == "rtol":
             rtol = number
         else:
@@ -318,22 +343,40 @@ def parse_config(document: object) -> tuple[Tolerance | None, dict[str, Toleranc
         if set(document) - {"classes", "comment"}:
             reject("Class tolerances cannot be mixed with legacy configuration.")
         classes = document["classes"]
-        expected = {"header_floats", "sv_coef", "support_vector_values", "decision_values",
-                    "plain_predictions", "probabilities", "labels_counts"}
+        expected = {
+            "header_floats",
+            "sv_coef",
+            "support_vector_values",
+            "decision_values",
+            "plain_predictions",
+            "probabilities",
+            "labels_counts",
+        }
         if not isinstance(classes, dict) or set(classes) != expected:
             reject("The tolerance file must name every output class exactly once.")
-        return None, {name: parse_tolerance(raw, f"classes.{name}") for name, raw in classes.items()}
+        return None, {
+            name: parse_tolerance(raw, f"classes.{name}")
+            for name, raw in classes.items()
+        }
     unknown = sorted(set(document) - {"default", "fields", "comment"})
     if unknown:
         reject(
             f"The tolerance file has unknown keys {unknown}. "
             "Use default, fields or comment."
         )
-    default = parse_tolerance(document["default"], "default") if "default" in document else None
+    default = (
+        parse_tolerance(document["default"], "default")
+        if "default" in document
+        else None
+    )
     raw_fields = document.get("fields", {})
     if not isinstance(raw_fields, dict):
-        reject('The tolerance "fields" value must be an object. Fix it and run the compare again.')
-    named = {name: parse_tolerance(raw, f"fields.{name}") for name, raw in raw_fields.items()}
+        reject(
+            'The tolerance "fields" value must be an object. Fix it and run the compare again.'
+        )
+    named = {
+        name: parse_tolerance(raw, f"fields.{name}") for name, raw in raw_fields.items()
+    }
     if default is None and not named:
         reject(
             "The tolerance file has no default and no fields. "
@@ -414,7 +457,12 @@ class FieldReport:
         return self.structure is None and self.failures == 0
 
     def note(
-        self, place: str, ref: object, cand: object, why: str, extra: dict[str, object] | None = None
+        self,
+        place: str,
+        ref: object,
+        cand: object,
+        why: str,
+        extra: dict[str, object] | None = None,
     ) -> None:
         self.failures += 1
         if len(self.first_failures) >= FAILURE_CAP:
@@ -459,7 +507,9 @@ def mark_nonfinite(report: FieldReport, place: str, ref: float, cand: float) -> 
     report.note(place, ref, cand, "non-finite values differ")
 
 
-def compare_float(report: FieldReport, tol: Tolerance, place: str, ref: float, cand: float) -> None:
+def compare_float(
+    report: FieldReport, tol: Tolerance, place: str, ref: float, cand: float
+) -> None:
     width = tol.width()
     try:
         ref_in = float(ref)
@@ -508,13 +558,17 @@ def compare_float(report: FieldReport, tol: Tolerance, place: str, ref: float, c
         report.max_rel_err = rel_err
         report.worst_rel_index = place
     report.max_ulp = max(report.max_ulp, steps)
-    if abs_err <= tol.atol + tol.rtol * abs(ref) or (tol.ulp is not None and steps <= tol.ulp):
+    if abs_err <= tol.atol + tol.rtol * abs(ref) or (
+        tol.ulp is not None and steps <= tol.ulp
+    ):
         return
     flushed = is_subnormal(ref, width) and cand == 0.0
     if flushed:
         report.subnormal_flushed += 1
     why = "subnormal reference became zero" if flushed else "outside tolerance"
-    report.note(place, ref, cand, why, {"abs_err": abs_err, "rel_err": rel_err, "ulp": steps})
+    report.note(
+        place, ref, cand, why, {"abs_err": abs_err, "rel_err": rel_err, "ulp": steps}
+    )
 
 
 def compare_series(
@@ -642,7 +696,9 @@ def print_summary(report: dict[str, object]) -> None:
         if "structure" in item:
             print(f"FAIL {name} {item['structure']}")
             continue
-        print(f"FAIL {name} max_ulp {item['max_ulp']} max_rel_err {item['max_rel_err']}")
+        print(
+            f"FAIL {name} max_ulp {item['max_ulp']} max_rel_err {item['max_rel_err']}"
+        )
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:

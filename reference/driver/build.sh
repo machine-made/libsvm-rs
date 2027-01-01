@@ -5,16 +5,8 @@ cd "$(dirname "$0")/../.."
 src=.tmp/reference_upstream/libsvm
 out=.tmp/parity_driver
 mkdir -p "$out"
-# setup_reference_libsvm.sh must have verified the pinned checkout first.
-python3 - "$src" <<'PY'
-import json, subprocess, sys
-from pathlib import Path
-lock = json.loads(Path('reference/libsvm_upstream_lock.json').read_text())
-head = subprocess.check_output(['git', '-C', sys.argv[1], 'rev-parse', 'HEAD'], text=True).strip()
-subprocess.run(['git', '-C', sys.argv[1], 'diff', '--exit-code', 'HEAD', '--', 'svm.cpp', 'svm.h', 'svm-train.c'], check=True)
-if head != lock['upstream_commit']:
-    raise SystemExit('driver source differs from upstream lock')
-PY
+# setup_reference_libsvm.sh made this copy. Prove again that it is the locked commit.
+python3 scripts/reference_source.py check "$src"
 for level in 0 2; do
     c++ -std=c++11 -O"$level" -ffp-contract=off -I "$src" \
         reference/driver/capture.cpp "$src/svm.cpp" -o "$out/c-O$level"

@@ -26,20 +26,29 @@ class ParityCompareTests(unittest.TestCase):
         candidate = json.loads(json.dumps(ref))
         candidate["probabilities"]["case"] = [math.nextafter(1.0, math.inf)]
         report = self.root / "report.json"
-        result = self.compare(self.write_json("ref.json", ref),
-                              self.write_json("cand.json", candidate), config, report)
+        result = self.compare(
+            self.write_json("ref.json", ref),
+            self.write_json("cand.json", candidate),
+            config,
+            report,
+        )
         self.assertEqual(result.returncode, 1, result.stderr)
         data = self.load_report(report)
         self.assertEqual(data["summary"]["fields_failed"], 1)
         for key in classes:
             broken = json.loads(config.read_text())
             del broken["classes"][key]
-            result = self.compare(self.root / "ref.json", self.root / "cand.json",
-                                  self.write_json("broken.json", broken), report)
+            result = self.compare(
+                self.root / "ref.json",
+                self.root / "cand.json",
+                self.write_json("broken.json", broken),
+                report,
+            )
             self.assertEqual(result.returncode, 2, result.stderr)
 
     def test_driver_capture_preserves_precision_and_rejects_missing_class(self) -> None:
         import importlib.util
+
         driver = ROOT.parent / "reference/driver/run.py"
         spec = importlib.util.spec_from_file_location("capture_driver", driver)
         module = importlib.util.module_from_spec(spec)
@@ -77,7 +86,9 @@ class ParityCompareTests(unittest.TestCase):
         body.update(extra)
         return self.write_json(name, {"default": body})
 
-    def run_script(self, script: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+    def run_script(
+        self, script: Path, args: list[str]
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, str(script), *args],
             check=False,
@@ -113,20 +124,26 @@ class ParityCompareTests(unittest.TestCase):
         config = self.tolerance("tol.json")
         empty_ref = self.write_json("empty_ref.json", {})
         empty_cand = self.write_json("empty_cand.json", {})
-        empty = self.compare(empty_ref, empty_cand, config, self.root / "empty_report.json")
+        empty = self.compare(
+            empty_ref, empty_cand, config, self.root / "empty_report.json"
+        )
         self.assertEqual(empty.returncode, 1, empty.stderr)
         self.assertIn("zero numeric values", empty.stderr)
         self.assertNotIn("Traceback", empty.stderr)
 
         arrays_ref = self.write_json("arrays_ref.json", {"a": []})
         arrays_cand = self.write_json("arrays_cand.json", {"a": []})
-        arrays = self.compare(arrays_ref, arrays_cand, config, self.root / "arrays_report.json")
+        arrays = self.compare(
+            arrays_ref, arrays_cand, config, self.root / "arrays_report.json"
+        )
         self.assertEqual(arrays.returncode, 1, arrays.stderr)
         self.assertIn("zero numeric values", arrays.stderr)
 
         mixed_ref = self.write_json("mixed_ref.json", {"a": [], "b": [1.0]})
         mixed_cand = self.write_json("mixed_cand.json", {"a": [], "b": [1.0]})
-        mixed = self.compare(mixed_ref, mixed_cand, config, self.root / "mixed_report.json")
+        mixed = self.compare(
+            mixed_ref, mixed_cand, config, self.root / "mixed_report.json"
+        )
         self.assertEqual(mixed.returncode, 0, mixed.stderr + mixed.stdout)
 
     def test_dotted_key_is_not_a_nested_path(self) -> None:
@@ -140,8 +157,12 @@ class ParityCompareTests(unittest.TestCase):
         self.assertEqual(same_dot.returncode, 0, same_dot.stderr)
         self.assertEqual(same_nest.returncode, 0, same_nest.stderr)
         self.assertEqual(cross.returncode, 1, cross.stdout + cross.stderr)
-        dot_names = [item["name"] for item in self.field_list(self.root / "dot_report.json")]
-        nest_names = [item["name"] for item in self.field_list(self.root / "nest_report.json")]
+        dot_names = [
+            item["name"] for item in self.field_list(self.root / "dot_report.json")
+        ]
+        nest_names = [
+            item["name"] for item in self.field_list(self.root / "nest_report.json")
+        ]
         self.assertEqual(dot_names, ["x\\.y"])
         self.assertEqual(nest_names, ["x.y"])
         self.assertNotEqual(dot_names, nest_names)
@@ -149,7 +170,8 @@ class ParityCompareTests(unittest.TestCase):
         held = self.compare(both, both, config, self.root / "both_report.json")
         self.assertEqual(held.returncode, 0, held.stderr + held.stdout)
         both_names = sorted(
-            str(item["name"]) for item in self.field_list(self.root / "both_report.json")
+            str(item["name"])
+            for item in self.field_list(self.root / "both_report.json")
         )
         self.assertEqual(both_names, ["x.y", "x\\.y"])
 
@@ -159,7 +181,9 @@ class ParityCompareTests(unittest.TestCase):
         cand = self.write_json("cand.json", {"scale": 1})
         tol = self.write_text(
             "huge_tol.json",
-            '{"default": {"rtol": ' + HUGE + ', "atol": 0, "reason": "The limit must fit."}}\n',
+            '{"default": {"rtol": '
+            + HUGE
+            + ', "atol": 0, "reason": "The limit must fit."}}\n',
         )
         bad_tol = self.compare(ref, cand, tol, self.root / "tol_report.json")
         self.assertEqual(bad_tol.returncode, 2, bad_tol.stderr)
@@ -169,13 +193,17 @@ class ParityCompareTests(unittest.TestCase):
 
         huge_ref = self.write_text("huge_ref.json", '{"scale": ' + HUGE + "}\n")
         config = self.tolerance("tol.json")
-        bad_value = self.compare(huge_ref, cand, config, self.root / "value_report.json")
+        bad_value = self.compare(
+            huge_ref, cand, config, self.root / "value_report.json"
+        )
         self.assertEqual(bad_value.returncode, 2, bad_value.stderr)
         self.assertIn("scale", bad_value.stderr)
         self.assertNotIn("Traceback", bad_value.stderr)
 
         overflow = self.write_text("overflow.json", '{"scale": 1e309}\n')
-        bad_float = self.compare(overflow, overflow, config, self.root / "float_report.json")
+        bad_float = self.compare(
+            overflow, overflow, config, self.root / "float_report.json"
+        )
         self.assertEqual(bad_float.returncode, 2, bad_float.stderr)
         self.assertIn("scale", bad_float.stderr)
         self.assertNotIn("Traceback", bad_float.stderr)
@@ -191,7 +219,9 @@ class ParityCompareTests(unittest.TestCase):
         field = self.field_list(self.root / "f32_report.json")[0]
         self.assertEqual(field["nonfinite_mismatch"], 1)
         self.assertIs(field["pass"], False)
-        matched = self.compare(infinite, both_inf, config, self.root / "inf_report.json")
+        matched = self.compare(
+            infinite, both_inf, config, self.root / "inf_report.json"
+        )
         self.assertEqual(matched.returncode, 0, matched.stderr + matched.stdout)
 
     def test_zero_reference_records_relative_error(self) -> None:
@@ -258,8 +288,12 @@ class ParityCompareTests(unittest.TestCase):
         outside = self.compare(ref, cand, tight, self.root / "tight_report.json")
         self.assertEqual(inside.returncode, 0, inside.stderr + inside.stdout)
         self.assertEqual(outside.returncode, 1, outside.stderr + outside.stdout)
-        self.assertEqual(self.field_list(self.root / "loose_report.json")[0]["max_ulp"], 1)
-        self.assertEqual(self.field_list(self.root / "tight_report.json")[0]["max_ulp"], 1)
+        self.assertEqual(
+            self.field_list(self.root / "loose_report.json")[0]["max_ulp"], 1
+        )
+        self.assertEqual(
+            self.field_list(self.root / "tight_report.json")[0]["max_ulp"], 1
+        )
 
     def test_negative_zero_against_zero(self) -> None:
         """Check that -0.0 against 0.0 is a sign mismatch."""

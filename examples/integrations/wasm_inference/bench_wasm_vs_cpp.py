@@ -68,7 +68,9 @@ def read_labels(libsvm_file: Path) -> List[float]:
     return out
 
 
-def classification_metrics(labels: List[float], wasm_preds: List[float], cpp_preds: List[float]) -> Dict[str, float]:
+def classification_metrics(
+    labels: List[float], wasm_preds: List[float], cpp_preds: List[float]
+) -> Dict[str, float]:
     if not labels or len(labels) != len(wasm_preds) or len(labels) != len(cpp_preds):
         raise RuntimeError("prediction/label size mismatch")
     n = len(labels)
@@ -128,7 +130,13 @@ def write_report(
     out_md.write_text("\n".join(lines), encoding="utf-8")
 
 
-def make_plot(out_png: Path, wasm_train: List[float], cpp_train: List[float], wasm_pred: List[float], cpp_pred: List[float]) -> None:
+def make_plot(
+    out_png: Path,
+    wasm_train: List[float],
+    cpp_train: List[float],
+    wasm_pred: List[float],
+    cpp_pred: List[float],
+) -> None:
     def _box(ax, values: List[List[float]], labels: List[str]) -> None:
         try:
             ax.boxplot(values, tick_labels=labels, showfliers=True)
@@ -226,7 +234,9 @@ def main() -> None:
         json.dumps(
             {
                 "metadata": {
-                    "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "generated_utc": datetime.now(timezone.utc).strftime(
+                        "%Y-%m-%dT%H:%M:%SZ"
+                    ),
                     "warmup": args.warmup,
                     "runs": args.runs,
                     "test_file": test_file_rel,
@@ -252,7 +262,13 @@ def main() -> None:
     )
 
     out_plot = out_dir / "wasm_vs_cpp.png"
-    make_plot(out_plot, wasm_train_samples, cpp_train_samples, wasm_pred_samples, cpp_pred_samples)
+    make_plot(
+        out_plot,
+        wasm_train_samples,
+        cpp_train_samples,
+        wasm_pred_samples,
+        cpp_pred_samples,
+    )
     print(f"Wrote {out_results}")
     print(f"Wrote {out_report}")
     print(f"Wrote {out_plot}")
