@@ -8,13 +8,12 @@ Send all changes as pull requests. Do not push to `main`.
 
 ## Gates
 
-Each pull request must pass these gates.
-Run them on your machine before you open the pull request.
+Each pull request must pass this gate.
+Run it on your machine before you open the pull request.
 The `Check` job on GitHub runs the same `mise run check`.
 
 ```
 mise run check
-cargo +1.88.0 build --locked --all-features   # minimum Rust version
 ```
 
 [mise](https://mise.jdx.dev) installs cargo-nextest and cargo-deny in the versions that `mise.toml` names, and `mise.toml` lists every command of the check.
