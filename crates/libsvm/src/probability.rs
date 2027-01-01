@@ -496,7 +496,7 @@ fn try_binary_svc_probability(
 /// Predict probability for one-class SVM from density marks.
 ///
 /// Bin-lookup in precomputed density marks (10 entries). Returns a
-/// probability estimate in (0, 1).
+/// probability estimate from 0 to 0.999.
 /// Counts from manually supplied slices above 2^53 round when converted to `f64`.
 ///
 /// Matches LIBSVM's `predict_one_class_probability`, with one difference on purpose: a decision value
