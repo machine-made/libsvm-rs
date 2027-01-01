@@ -33,7 +33,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       # Installs the tools that mise.toml names.
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01  # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28  # v5.7.0
       # The checked-in reports must not stand in for the reports of this run.
       - run: rm -f reference/differential_report.md reference/diff_report.txt
       - run: mise run check
@@ -264,7 +264,7 @@ jobs:
       - name: Generate coverage
         run: cargo llvm-cov --locked --workspace --all-features --lcov --output-path lcov.info
       - name: Upload to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5  # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         with:
           files: lcov.info
           fail_ci_if_error: false
