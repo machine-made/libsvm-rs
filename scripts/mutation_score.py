@@ -40,14 +40,12 @@ def read_part(folder: Path) -> tuple[str, list[str], dict[str, str]]:
     outcomes = json.loads(
         (folder / "mutants.out/outcomes.json").read_text(encoding="utf-8")
     )
-    baseline = None
+    baselines = []
     results: dict[str, str] = {}
     for outcome in outcomes["outcomes"]:
         scenario, summary = outcome["scenario"], outcome["summary"]
         if scenario == "Baseline":
-            if baseline is not None:
-                raise IncompleteRunError("the tests without a mutant have two results")
-            baseline = summary
+            baselines.append(summary)
             continue
         name = scenario["Mutant"]["name"]
         if name in results:
@@ -55,8 +53,8 @@ def read_part(folder: Path) -> tuple[str, list[str], dict[str, str]]:
         if summary not in RESULTS:
             raise IncompleteRunError(f"result {summary}: {name}")
         results[name] = RESULTS[summary]
-    if baseline != "Success":
-        raise IncompleteRunError(f"the tests without a mutant ended with {baseline}")
+    if baselines != ["Success"]:
+        raise IncompleteRunError(f"results of the tests without a mutant: {baselines}")
     return versions, listed, results
 
 

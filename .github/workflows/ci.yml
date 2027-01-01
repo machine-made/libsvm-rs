@@ -109,7 +109,7 @@ jobs:
       - name: List all mutants
         run: |
           mkdir "$RUNNER_TEMP/part"
-          { rustc --version; cargo mutants --version; } > "$RUNNER_TEMP/part/versions.txt"
+          { rustc --version; cargo mutants --version; g++ --version | head -n 1; } > "$RUNNER_TEMP/part/versions.txt"
           cargo mutants $MUTANTS --list --json > "$RUNNER_TEMP/part/all-mutants.json"
       # Round-robin spreads slow mutants over all parts. cargo-mutants exits with 2
       # when a mutant survives and with 3 when one times out; the score counts both.
@@ -118,6 +118,9 @@ jobs:
         env:
           SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
         run: |
+          # A fault can make a loop that asks for memory without end. That ended a whole
+          # part once. With 6 GiB for each process, only the faulty test stops.
+          ulimit -v 6291456
           code=0
           cargo mutants $MUTANTS --jobs 4 --shard "$SHARD" --sharding round-robin --output "$RUNNER_TEMP/part" || code=$?
           case "$code" in
