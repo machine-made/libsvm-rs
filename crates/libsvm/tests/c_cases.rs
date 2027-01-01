@@ -149,11 +149,38 @@ fn expected_blocks(cases: &[String]) -> Vec<String> {
     expected
 }
 
+/// Replace the probability of C for decision values equal to the highest density mark.
+///
+/// C returns 0 there, and 0.999 for every value above the mark. This library returns 0.999 for
+/// both on purpose, see docs/MIGRATION.md. Returns the number of replaced rows.
+fn replace_highest_mark(expected: &mut String) -> usize {
+    let Some((_, marks)) = expected.split_once("\nprob_density_marks ") else {
+        return 0;
+    };
+    let highest = marks.lines().next().unwrap().split(' ').nth(9).unwrap();
+    let in_c = format!("\n{highest} | 1 0 1\n");
+    let here = format!("\n{highest} | 1 0.999 {}\n", format_17g(1.0 - 0.999));
+    let mut replaced = 0_usize;
+    // Rows that follow each other share a line end, so each pass replaces one row.
+    while expected.contains(&in_c) {
+        *expected = expected.replacen(&in_c, &here, 1);
+        replaced = replaced.saturating_add(1);
+    }
+    replaced
+}
+
 /// All cases run in one test and in the order of the file, as in C.
 #[test]
 fn small_problems_train_and_predict_like_c() {
     let cases = blocks(include_str!("c_cases/cases.txt"));
-    let expected = expected_blocks(&cases);
+    let mut expected = expected_blocks(&cases);
+    // Only case 50 has such rows: 20 of its 60 rows are the same point.
+    let replaced: Vec<(usize, usize)> = (1_usize..)
+        .zip(&mut expected)
+        .map(|(number, block)| (number, replace_highest_mark(block)))
+        .filter(|&(_, rows)| rows > 0)
+        .collect();
+    assert_eq!(replaced, [(50, 20)]);
     assert_eq!(cases.len(), expected.len());
     assert!(cases.len() > 40);
     set_message_handler(Some(record));

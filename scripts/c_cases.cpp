@@ -129,6 +129,8 @@ int main() {
             if (!options.empty()) {
                 if (lines.empty()) return 1; // The input broke off after the header.
                 run(options, lines);
+            } else if (!more) {
+                return 1; // The input holds no case.
             }
             lines.clear();
             if (more) {
@@ -137,6 +139,7 @@ int main() {
                 options = line.substr(start);
             }
         } else {
+            if (options.empty()) return 1; // No case holds this line.
             lines.push_back(line);
         }
     }

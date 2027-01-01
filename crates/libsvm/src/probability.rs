@@ -499,7 +499,9 @@ fn try_binary_svc_probability(
 /// probability estimate in (0, 1).
 /// Counts from manually supplied slices above 2^53 round when converted to `f64`.
 ///
-/// Matches LIBSVM's `predict_one_class_probability`.
+/// Matches LIBSVM's `predict_one_class_probability`, with one difference on purpose: a decision value
+/// equal to the highest mark gets `0.999`, as every value above that mark does. C returns `0`.
+/// NaN gets `0`, as in C.
 ///
 /// # Example
 ///
@@ -529,8 +531,9 @@ pub fn predict_one_class_probability(prob_density_marks: &[f64], dec_value: f64)
     }
     if prob_density_marks
         .last()
-        .is_some_and(|&last| dec_value > last)
+        .is_some_and(|&last| dec_value >= last)
     {
+        // C returns 0 for the highest mark itself.
         return 0.999;
     }
 
@@ -540,7 +543,8 @@ pub fn predict_one_class_probability(prob_density_marks: &[f64], dec_value: f64)
         }
     }
 
-    0.999
+    // Only NaN gets here. It counts as an outlier, as in C.
+    0.0
 }
 
 /// Estimate probability density marks for one-class SVM.
@@ -918,6 +922,11 @@ mod tests {
         assert!((predict_one_class_probability(&marks, -0.9) - 0.1).abs() < 1e-12);
         assert!((predict_one_class_probability(&marks, -0.7) - 0.2).abs() < 1e-12);
         assert!((predict_one_class_probability(&marks, 0.7) - 0.9).abs() < 1e-12);
+        // C returns 0 for the highest mark itself; this library does not, on purpose.
+        for (value, expected) in [(0.9_f64, 0.999_f64), (1.0, 0.999), (f64::NAN, 0.0)] {
+            let probability = predict_one_class_probability(&marks, value);
+            assert_eq!(probability.to_bits(), expected.to_bits(), "{value}");
+        }
     }
 
     #[test]

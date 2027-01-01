@@ -279,8 +279,8 @@ def main() -> None:
                     )
                 finally:
                     text = json.dumps(report, indent=1) + "\n"
-                    # A stop while it writes must not damage the runs so far, and another
-                    # run into the same folder must not take this file.
+                    # A stop while it writes must not damage the runs so far. Another run
+                    # into the same folder must not take this file.
                     unfinished = args.out / f"samples.json.{os.getpid()}.part"
                     unfinished.write_text(text)
                     unfinished.replace(args.out / "samples.json")

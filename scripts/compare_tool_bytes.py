@@ -81,18 +81,20 @@ def run(args: list[str], cwd: Path) -> tuple[int, bytes, bytes] | None:
     return done.returncode, done.stdout, b"" if done.returncode else done.stderr
 
 
-def without_known_differences(c_text: bytes) -> bytes:
+def without_known_differences(c_text: bytes) -> tuple[bytes, int]:
     """Rewrite the places where the Rust tools give a defined value on purpose.
 
     C divides by zero for the squared correlation of constant values. C also returns probability
-    0 for a normal row whose decision value equals the last density mark; its neighbours get 0.999.
+    0 for a normal row whose decision value equals the highest density mark, and 0.999 above it.
+    No other normal row gets 0: below the mark, C returns 0.001 or a multiple of 0.1. The second
+    result is the number of these rows.
     """
     c_text = re.sub(
         rb"(?m)(correlation coefficient = )-?(?:nan|inf)\b", rb"\g<1>0", c_text
     )
     if c_text.startswith(b"label normal outlier\n"):
-        c_text = re.sub(rb"(?m)^1 0 1$", b"1 0.999 0.001", c_text)
-    return c_text
+        return re.subn(rb"(?m)^1 0 1$", b"1 0.999 0.001", c_text)
+    return c_text, 0
 
 
 def without_nan_sign(text: bytes) -> bytes:
@@ -100,8 +102,8 @@ def without_nan_sign(text: bytes) -> bytes:
     return text.replace(b"-nan", b"nan")
 
 
-def run_case(seed: int) -> tuple[list[str], bool]:
-    """Run one case; return what differs and whether every step finished in time."""
+def run_case(seed: int) -> tuple[list[str], bool, int]:
+    """Run one case; return what differs, whether every step finished, and the rewritten rows."""
     rng = random.Random(seed)
     svm_type = rng.randrange(5)
     kernel = rng.randrange(4)
@@ -134,6 +136,7 @@ def run_case(seed: int) -> tuple[list[str], bool]:
         scale += ["-y", "0", repr(rng.uniform(1, 9))]
 
     problems: list[str] = []
+    rewritten = 0
     with tempfile.TemporaryDirectory() as name:
         base = Path(name)
         outputs = {}
@@ -189,17 +192,17 @@ def run_case(seed: int) -> tuple[list[str], bool]:
                 continue
             c, rust = outputs["c"].get(key), outputs["rust"].get(key)
             if isinstance(c, bytes):
-                c, rust = (
-                    without_nan_sign(without_known_differences(c)),
-                    without_nan_sign(rust or b""),
-                )
+                expected, rows = without_known_differences(c)
+                rewritten += rows
+                c = without_nan_sign(expected)
+                rust = without_nan_sign(rust) if isinstance(rust, bytes) else None
             elif c is not None:
-                c = (c[0], without_nan_sign(without_known_differences(c[1])), c[2])
+                c = (c[0], without_nan_sign(without_known_differences(c[1])[0]), c[2])
             if c != rust:
                 problems.append(
                     f"seed {seed} {key}: train {' '.join(train)}\n  C    {c!r:.300}\n  Rust {rust!r:.300}"
                 )
-    return problems, not late
+    return problems, not late, rewritten
 
 
 def main() -> int:
@@ -218,14 +221,18 @@ def main() -> int:
             sys.exit(f"{path} is missing; build both tool sets first, as --help shows")
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
         results = list(pool.map(run_case, range(args.seed, args.seed + args.cases)))
-    failed = [problems for problems, _ in results if problems]
+    failed = [problems for problems, _, _ in results if problems]
     for problem in [p for problems in failed for p in problems][: args.show]:
         print(problem)
-    identical = sum(complete and not problems for problems, complete in results)
-    unfinished = sum(not complete and not problems for problems, complete in results)
+    identical = sum(complete and not problems for problems, complete, _ in results)
+    unfinished = sum(not complete and not problems for problems, complete, _ in results)
     print(
         f"tool bytes: {identical} of {args.cases} cases identical, {len(failed)} different, "
         f"{unfinished} not compared in full because a solver ran past 5 seconds"
+    )
+    rewritten = sum(rows for _, _, rows in results)
+    print(
+        f"tool bytes: read 0.999 for the one-class probability 0 of C in {rewritten} rows, on purpose"
     )
     # A run that compared little must not pass.
     return bool(failed) or identical < args.cases * 0.9
