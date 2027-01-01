@@ -16,6 +16,8 @@
 )]
 
 use crate::batch::predict_rows;
+use crate::error::SvmError;
+use crate::io::validate_model_content;
 use crate::kernel::k_function;
 use crate::probability::{multiclass_probability, predict_one_class_probability, sigmoid_predict};
 use crate::types::{SvmModel, SvmNode, SvmType};
@@ -31,6 +33,8 @@ use crate::types::{SvmModel, SvmNode, SvmType};
 /// # Panics
 ///
 /// Panics if model arrays are inconsistent, class counts overflow, or the decision buffer is too short.
+///
+/// [`try_predict_values`] returns an error instead.
 ///
 /// # Example
 ///
@@ -48,16 +52,16 @@ use crate::types::{SvmModel, SvmNode, SvmType};
 /// Ok::<(), libsvm_rs::SvmError>(())
 /// ```
 pub fn predict_values(model: &SvmModel, x: &[SvmNode], dec_values: &mut [f64]) -> f64 {
-    let value = try_predict_values(model, x, dec_values);
+    let value = checked_predict_values(model, x, dec_values);
     #[expect(
         clippy::expect_used,
-        reason = "try_predict_values checks model slices, pair counts and the decision buffer"
+        reason = "checked_predict_values checks model slices, pair counts and the decision buffer"
     )]
     value.expect("prediction requires consistent model arrays and a sufficient decision buffer; give dec_values one slot per class pair and match n_sv to the support vectors")
 }
 
 /// Compute the decision values and the label of one row.
-pub(crate) fn try_predict_values(
+pub(crate) fn checked_predict_values(
     model: &SvmModel,
     x: &[SvmNode],
     dec_values: &mut [f64],
@@ -212,12 +216,14 @@ pub(crate) fn decide<const N: usize>(
 /// # Panics
 ///
 /// Panics if model arrays are inconsistent or class pair counts overflow.
+///
+/// [`try_predict`] returns an error instead.
 #[must_use]
 pub fn predict(model: &SvmModel, x: &[SvmNode]) -> f64 {
-    let value = try_predict(model, x);
+    let value = checked_predict(model, x);
     #[expect(
         clippy::expect_used,
-        reason = "try_predict checks class pair arithmetic and delegates model slice checks"
+        reason = "checked_predict checks class pair arithmetic and delegates model slice checks"
     )]
     value.expect("prediction requires consistent model arrays and representable class pair counts; load the model with load_model or make nr_class, rho, n_sv and sv_coef agree")
 }
@@ -230,13 +236,17 @@ pub(crate) fn pair_count(classes: usize) -> Option<usize> {
 pub(crate) fn values_per_row(model: &SvmModel) -> Option<usize> {
     match model.param.svm_type {
         SvmType::OneClass | SvmType::EpsilonSvr | SvmType::NuSvr => Some(1),
-        SvmType::CSvc | SvmType::NuSvc => pair_count(model.nr_class),
+        // Every pair has its own rho. The callers reserve this many values, so a class count that
+        // the arrays do not back must not reach them.
+        SvmType::CSvc | SvmType::NuSvc => {
+            pair_count(model.nr_class).filter(|&pairs| pairs <= model.rho.len())
+        }
     }
 }
 
-fn try_predict(model: &SvmModel, x: &[SvmNode]) -> Option<f64> {
+fn checked_predict(model: &SvmModel, x: &[SvmNode]) -> Option<f64> {
     let mut dec_values = vec![0.0; values_per_row(model)?];
-    try_predict_values(model, x, &mut dec_values)
+    checked_predict_values(model, x, &mut dec_values)
 }
 
 /// Predict with probability estimates.
@@ -256,6 +266,8 @@ fn try_predict(model: &SvmModel, x: &[SvmNode]) -> Option<f64> {
 /// # Panics
 ///
 /// Panics if a probability model has inconsistent arrays or class pair counts overflow.
+///
+/// [`try_predict_probability`] returns an error instead.
 ///
 /// # Example
 ///
@@ -278,8 +290,8 @@ fn try_predict(model: &SvmModel, x: &[SvmNode]) -> Option<f64> {
 /// ```
 #[must_use]
 pub fn predict_probability(model: &SvmModel, x: &[SvmNode]) -> Option<(f64, Vec<f64>)> {
-    let value = try_predict_probability(model, x);
-    #[expect(clippy::expect_used, reason = "try_predict_probability checks probability arrays, pair counts and model slices")]
+    let value = checked_predict_probability(model, x);
+    #[expect(clippy::expect_used, reason = "checked_predict_probability checks probability arrays, pair counts and model slices")]
     value.expect("probability prediction requires consistent model arrays and representable class pair counts; make prob_a, prob_b, rho and n_sv agree with nr_class")
 }
 
@@ -308,7 +320,7 @@ fn probability_method(model: &SvmModel) -> Option<ProbabilityMethod> {
 
 const PROBABILITY_ARRAYS: &str = "inconsistent probability model arrays or class pair counts; give prob_a and prob_b one value per class pair";
 
-fn try_predict_probability(
+fn checked_predict_probability(
     model: &SvmModel,
     x: &[SvmNode],
 ) -> Result<Option<(f64, Vec<f64>)>, &'static str> {
@@ -320,7 +332,7 @@ fn try_predict_probability(
             return only_class(model);
         }
         let mut dec_values = vec![0.0; values_per_row(model)?];
-        let label = try_predict_values(model, x, &mut dec_values)?;
+        let label = checked_predict_values(model, x, &mut dec_values)?;
         probabilities(model, &method, label, &dec_values)
     })()
     .map(Some)
@@ -335,6 +347,20 @@ pub(crate) fn probability_labels<R: AsRef<[SvmNode]> + Sync>(
     let method = probability_method(model)?;
     predict_rows(model, rows, |label, values| {
         probabilities(model, &method, label, values).map(|(label, _)| label)
+    })
+}
+
+/// Label and probabilities of each row.
+fn probability_rows<R: AsRef<[SvmNode]> + Sync>(
+    model: &SvmModel,
+    method: &ProbabilityMethod,
+    rows: &[R],
+) -> Option<Vec<(f64, Vec<f64>)>> {
+    if matches!(method, ProbabilityMethod::OnlyClass) {
+        return rows.iter().map(|_| only_class(model)).collect();
+    }
+    predict_rows(model, rows, |label, values| {
+        probabilities(model, method, label, values)
     })
 }
 
@@ -429,6 +455,8 @@ fn pair_probabilities(model: &SvmModel, dec_values: &[f64]) -> Option<(f64, Vec<
 ///
 /// Panics if model arrays are inconsistent or class pair counts overflow. Zero rows never panic.
 ///
+/// [`try_predict_batch`] returns an error instead.
+///
 /// # Example
 ///
 /// ```
@@ -464,6 +492,8 @@ pub fn predict_batch<R: AsRef<[SvmNode]> + Sync>(model: &SvmModel, rows: &[R]) -
 /// # Panics
 ///
 /// Panics if model arrays are inconsistent or class pair counts overflow. Zero rows never panic.
+///
+/// [`try_predict_values_batch`] returns an error instead.
 ///
 /// # Example
 ///
@@ -504,6 +534,8 @@ pub fn predict_values_batch<R: AsRef<[SvmNode]> + Sync>(
 /// Panics if a probability model has inconsistent arrays or class pair counts overflow. Zero rows
 /// never panic.
 ///
+/// [`try_predict_probability_batch`] returns an error instead.
+///
 /// # Example
 ///
 /// ```
@@ -529,18 +561,225 @@ pub fn predict_probability_batch<R: AsRef<[SvmNode]> + Sync>(
     rows: &[R],
 ) -> Option<Vec<(f64, Vec<f64>)>> {
     let method = probability_method(model)?;
-    let results = if matches!(method, ProbabilityMethod::OnlyClass) {
-        rows.iter().map(|_| only_class(model)).collect()
-    } else {
-        predict_rows(model, rows, |label, values| {
-            probabilities(model, &method, label, values)
-        })
-    };
+    let results = probability_rows(model, &method, rows);
     #[expect(
         clippy::expect_used,
         reason = "predict_rows and probabilities check probability arrays, pair counts and model slices"
     )]
     Some(results.expect("probability prediction requires consistent model arrays and representable class pair counts; make prob_a, prob_b, rho and n_sv agree with nr_class"))
+}
+
+// ─── Calls that return an error ──────────────────────────────────────
+
+/// Say why the arrays of a model do not fit together.
+fn model_error(model: &SvmModel) -> SvmError {
+    match validate_model_content(model) {
+        Err(error) => error,
+        Ok(()) => SvmError::ModelFormatError(
+            "the model arrays do not fit together; load the model with load_model".into(),
+        ),
+    }
+}
+
+/// Predict the label or value of one row, or say what is wrong with the model.
+///
+/// The value has the same bits as the result of [`predict`]. The check of the model takes no extra
+/// pass over the support vectors.
+///
+/// # Errors
+///
+/// Returns [`SvmError::ModelFormatError`] where [`predict`] panics: the arrays of the model do not
+/// fit together. A model from training or from a loader never gives this error.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::predict::try_predict;
+/// use libsvm_rs::train::try_svm_train;
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter { kernel_type: KernelType::Linear, ..Default::default() };
+/// let mut model = try_svm_train(&problem, &param)?;
+/// assert_eq!(try_predict(&model, &problem.instances[3])?, 1.0);
+/// model.rho.clear();
+/// assert!(try_predict(&model, &problem.instances[3]).is_err());
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+pub fn try_predict(model: &SvmModel, x: &[SvmNode]) -> Result<f64, SvmError> {
+    checked_predict(model, x).ok_or_else(|| model_error(model))
+}
+
+/// Compute the decision values and the label of one row, or say what is wrong.
+///
+/// All values have the same bits as the results of [`predict_values`]. After an error,
+/// `dec_values` can hold some of the new values.
+///
+/// # Errors
+///
+/// Returns [`SvmError::InvalidParameter`] when `dec_values` is too short, and
+/// [`SvmError::ModelFormatError`] when the arrays of the model do not fit together.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::predict::try_predict_values;
+/// use libsvm_rs::train::try_svm_train;
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter { kernel_type: KernelType::Linear, ..Default::default() };
+/// let model = try_svm_train(&problem, &param)?;
+/// let mut decisions = [0.0];
+/// assert_eq!(try_predict_values(&model, &problem.instances[3], &mut decisions)?, 1.0);
+/// assert!(try_predict_values(&model, &problem.instances[3], &mut []).is_err());
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+pub fn try_predict_values(
+    model: &SvmModel,
+    x: &[SvmNode],
+    dec_values: &mut [f64],
+) -> Result<f64, SvmError> {
+    let needed = values_per_row(model).ok_or_else(|| model_error(model))?;
+    if dec_values.len() < needed {
+        return Err(SvmError::InvalidParameter(format!(
+            "dec_values has length {}, but this model needs {needed}, one per class pair",
+            dec_values.len()
+        )));
+    }
+    checked_predict_values(model, x, dec_values).ok_or_else(|| model_error(model))
+}
+
+/// Predict one row with probability estimates, or say what is wrong with the model.
+///
+/// The result has the same bits as the result of [`predict_probability`]. It is `Ok(None)` when
+/// the model has no probability support.
+///
+/// # Errors
+///
+/// Returns [`SvmError::ModelFormatError`] when the arrays of the model do not fit together.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::predict::try_predict_probability;
+/// use libsvm_rs::train::try_svm_train;
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter { kernel_type: KernelType::Linear, ..Default::default() };
+/// let model = try_svm_train(&problem, &param)?;
+/// // This model was trained without probability estimates.
+/// assert!(try_predict_probability(&model, &problem.instances[0])?.is_none());
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+pub fn try_predict_probability(
+    model: &SvmModel,
+    x: &[SvmNode],
+) -> Result<Option<(f64, Vec<f64>)>, SvmError> {
+    checked_predict_probability(model, x).map_err(|_| model_error(model))
+}
+
+/// Predict many rows in one call, or say what is wrong with the model.
+///
+/// The result has the same bits as the result of [`predict_batch`], and takes the same time.
+///
+/// # Errors
+///
+/// Returns [`SvmError::ModelFormatError`] when the arrays of the model do not fit together. Zero
+/// rows never give an error.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::predict::try_predict_batch;
+/// use libsvm_rs::train::try_svm_train;
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter { kernel_type: KernelType::Linear, ..Default::default() };
+/// let model = try_svm_train(&problem, &param)?;
+/// assert_eq!(try_predict_batch(&model, &problem.instances)?, problem.labels);
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+pub fn try_predict_batch<R: AsRef<[SvmNode]> + Sync>(
+    model: &SvmModel,
+    rows: &[R],
+) -> Result<Vec<f64>, SvmError> {
+    predict_rows(model, rows, |label, _| Some(label)).ok_or_else(|| model_error(model))
+}
+
+/// Predict many rows in one call with their decision values, or say what is wrong with the model.
+///
+/// The result has the same bits as the result of [`predict_values_batch`].
+///
+/// # Errors
+///
+/// Returns [`SvmError::ModelFormatError`] when the arrays of the model do not fit together. Zero
+/// rows never give an error.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::predict::try_predict_values_batch;
+/// use libsvm_rs::train::try_svm_train;
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter { kernel_type: KernelType::Linear, ..Default::default() };
+/// let model = try_svm_train(&problem, &param)?;
+/// for (_, decisions) in try_predict_values_batch(&model, &problem.instances)? {
+///     assert_eq!(decisions.len(), 1);
+/// }
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+pub fn try_predict_values_batch<R: AsRef<[SvmNode]> + Sync>(
+    model: &SvmModel,
+    rows: &[R],
+) -> Result<Vec<(f64, Vec<f64>)>, SvmError> {
+    predict_rows(model, rows, |label, values| Some((label, values.to_vec())))
+        .ok_or_else(|| model_error(model))
+}
+
+/// Predict many rows in one call with probabilities, or say what is wrong with the model.
+///
+/// The result has the same bits as the result of [`predict_probability_batch`]. It is `Ok(None)`
+/// when the model has no probability support.
+///
+/// # Errors
+///
+/// Returns [`SvmError::ModelFormatError`] when the arrays of the model do not fit together. Zero
+/// rows never give an error.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::predict::try_predict_probability_batch;
+/// use libsvm_rs::train::try_svm_train;
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter {
+///     kernel_type: KernelType::Linear,
+///     probability: true,
+///     ..Default::default()
+/// };
+/// let model = try_svm_train(&problem, &param)?;
+/// let rows = try_predict_probability_batch(&model, &problem.instances)?;
+/// assert_eq!(rows.map(|rows| rows.len()), Some(4));
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+#[expect(
+    clippy::type_complexity,
+    reason = "The type is the one of `predict_probability_batch` in a `Result`"
+)]
+pub fn try_predict_probability_batch<R: AsRef<[SvmNode]> + Sync>(
+    model: &SvmModel,
+    rows: &[R],
+) -> Result<Option<Vec<(f64, Vec<f64>)>>, SvmError> {
+    probability_method(model)
+        .map(|method| probability_rows(model, &method, rows).ok_or_else(|| model_error(model)))
+        .transpose()
 }
 
 #[cfg(test)]
@@ -637,7 +876,7 @@ mod tests {
         let mut model = model_with_rho(SvmType::CSvc, 0.0);
         model.sv = vec![Vec::new()];
         model.sv_coef = vec![vec![1.0]];
-        assert_eq!(try_predict_values(&model, &[], &mut [0.0]), None);
+        assert_eq!(checked_predict_values(&model, &[], &mut [0.0]), None);
     }
 
     /// Label and probabilities of the call for one row and of a block of four rows, as bits.
@@ -730,18 +969,18 @@ mod tests {
     }
 
     #[test]
-    fn try_predict_values_rejects_short_buffer_and_coefficients() {
+    fn checked_predict_values_rejects_short_buffer_and_coefficients() {
         let mut model = load_model(&data_dir().join("heart_scale.model")).unwrap();
-        assert!(try_predict_values(&model, &[], &mut []).is_none());
+        assert!(checked_predict_values(&model, &[], &mut []).is_none());
         model.sv_coef.clear();
-        assert!(try_predict_values(&model, &[], &mut [0.0]).is_none());
+        assert!(checked_predict_values(&model, &[], &mut [0.0]).is_none());
     }
 
     #[test]
     fn try_predict_rejects_inconsistent_model() {
         let mut model = load_model(&data_dir().join("heart_scale.model")).unwrap();
         model.rho.clear();
-        assert!(try_predict(&model, &[]).is_none());
+        assert!(checked_predict(&model, &[]).is_none());
     }
 
     #[test]
@@ -754,7 +993,7 @@ mod tests {
         model.sv_coef.push(model.sv_coef.first().unwrap().clone());
         model.prob_a = vec![0.0];
         model.prob_b = vec![0.0];
-        assert!(try_predict_probability(&model, &[]).is_err());
+        assert!(checked_predict_probability(&model, &[]).is_err());
     }
 
     fn data_dir() -> PathBuf {

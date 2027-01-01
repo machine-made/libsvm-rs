@@ -85,6 +85,8 @@ let y = predict(&loaded, &problem.instances[0]);
 # Ok::<(), libsvm_rs::SvmError>(())
 ```
 
+`svm_train`, `svm_cross_validation` and the prediction calls panic on input that does not fit together, where C reads outside its arrays. To get an error instead, call `try_svm_train`, `try_svm_cross_validation`, `try_predict`, `try_predict_values`, `try_predict_probability`, or the batch calls `try_predict_batch`, `try_predict_values_batch` and `try_predict_probability_batch`. Their results have the same bits. `try_svm_train` runs `check_parameter` itself and also checks the order of the features. It returns an error where nu-SVC finds a margin of zero.
+
 ## 3. Memory-model differences
 
 C LIBSVM exposes pointer ownership in the API. You allocate `svm_problem`, arrays of `svm_node`, parameter arrays, and sometimes a loaded model, then clean them up with `svm_free_model_content`, `svm_free_and_destroy_model`, and `svm_destroy_param`. The C `svm_model` also carries `free_sv` to distinguish loaded support-vector storage from training-data-backed support vectors.

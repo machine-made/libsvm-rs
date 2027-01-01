@@ -279,8 +279,9 @@ def main() -> None:
                     )
                 finally:
                     text = json.dumps(report, indent=1) + "\n"
-                    # A stop while it writes must not damage the runs so far.
-                    unfinished = args.out / "samples.json.part"
+                    # A stop while it writes must not damage the runs so far, and another
+                    # run into the same folder must not take this file.
+                    unfinished = args.out / f"samples.json.{os.getpid()}.part"
                     unfinished.write_text(text)
                     unfinished.replace(args.out / "samples.json")
             for op, samples in zip(("train", "predict"), runs, strict=True):

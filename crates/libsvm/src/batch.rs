@@ -7,7 +7,7 @@
 //! that it gives does not change a sum. So every result has the bits of the call for one row.
 
 use crate::kernel::{k_from_product, k_from_sq_dist};
-use crate::predict::{decide, try_predict_values, values_per_row};
+use crate::predict::{checked_predict_values, decide, values_per_row};
 use crate::types::{KernelType, SvmModel, SvmNode};
 #[cfg(feature = "rayon")]
 use rayon::prelude::*;
@@ -215,7 +215,7 @@ fn predict_part<R: AsRef<[SvmNode]>, T>(
             && block.iter().all(|row| is_rising(row.as_ref()));
         if !together {
             for row in block {
-                let label = try_predict_values(model, row.as_ref(), &mut one_row)?;
+                let label = checked_predict_values(model, row.as_ref(), &mut one_row)?;
                 results.push(finish(label, &one_row)?);
             }
             continue;

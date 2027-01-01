@@ -124,7 +124,7 @@ fn probability_output_has_one_header_for_all_parts() {
         assert!(output.status.success(), "{output:?}");
         fs::read_to_string(&predictions).unwrap()
     };
-    // The text comes from vendor/libsvm/svm-predict.
+    // The text comes from vendor/libsvm/svm-predict, and the tool promises exactly this text.
     let short = predict(3);
     assert_eq!(
         short,
@@ -218,7 +218,8 @@ fn probability_flag_rejected_for_non_probability_model() {
 
 #[test]
 fn regression_probability_text_matches_libsvm() {
-    // The text and the predictions come from vendor/libsvm/svm-predict.
+    // The text and the predictions come from vendor/libsvm/svm-predict. The comparison is
+    // exact (zero tolerance), because the tool promises the text of C.
     let dir = unique_tmp_dir("svm-predict-svr-prob");
     let (data, model, predictions) = (dir.join("data"), dir.join("model"), dir.join("out"));
     fs::write(&data, "1 1:1\n-1 2:1\n0.5 1:2 2:1\n").unwrap();
@@ -234,6 +235,8 @@ fn regression_probability_text_matches_libsvm() {
             fs::read_to_string(&predictions).unwrap(),
             "0.5\n-1.5\n0.5\n"
         );
+        // The next call must write its own file.
+        fs::remove_file(&predictions).unwrap();
         String::from_utf8(output.stdout).unwrap()
     };
     assert_eq!(

@@ -118,6 +118,8 @@ input by default.
   `svm_train` does not validate either — callers must run
   `SvmParameter::validate()` or `check_parameter(problem, param)` themselves
   unless the parameter came from `SvmParameterBuilder::build()`.
+  `try_svm_train` runs these checks itself and returns an error. The other
+  training and prediction calls have a `try_` form too.
 - The optional `rayon` paths consume fold shuffling PRNG state serially before
   parallel work. The glibc-compatible LCG used for parity is not shared across
   workers.

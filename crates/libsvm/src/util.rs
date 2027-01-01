@@ -311,7 +311,9 @@ mod tests {
             ..Default::default()
         };
         let (actual, actual_starts) =
-            crate::cross_validation::cross_validation_folds(&labels, &param, 3).unwrap();
+            crate::cross_validation::cross_validation_folds(&labels, &param, 3)
+                .unwrap()
+                .unwrap();
         assert_eq!(actual, expected, "stratified permutation differs from C");
         assert_eq!(actual_starts, fold_starts);
         shuffle_range(&mut [], 0, 0).unwrap();

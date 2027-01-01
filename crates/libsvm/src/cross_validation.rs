@@ -13,8 +13,9 @@
     )
 )]
 
+use crate::error::SvmError;
 use crate::predict::{predict_batch, probability_labels};
-use crate::train::svm_train;
+use crate::train::{check_training_input, svm_train};
 use crate::types::{SvmModel, SvmNode, SvmParameter, SvmProblem, SvmType};
 use crate::util::{group_classes, shuffle_range};
 #[cfg(feature = "rayon")]
@@ -137,21 +138,71 @@ fn evaluate_fold(
 /// That happens with one fold, and when every class has one row and `nr_fold` is below
 /// the row count. The message names the fold: `fold 2 of 2 has no training rows; use
 /// more folds, up to one per row, or add more rows`.
+///
+/// [`try_svm_cross_validation`] returns an error instead.
 pub fn svm_cross_validation(prob: &SvmProblem, param: &SvmParameter, nr_fold: usize) -> Vec<f64> {
-    let targets = try_cross_validation(prob, param, nr_fold);
+    let targets = checked_cross_validation(prob, param, nr_fold);
     #[expect(
         clippy::expect_used,
-        reason = "try_cross_validation checks problem lengths, fold arithmetic and permutation slices"
+        reason = "checked_cross_validation checks problem lengths, fold arithmetic and permutation slices"
     )]
     let targets = targets.expect(
         "cross-validation requires consistent row lengths, fold offsets and at most 2^53 rows; pass one label per instance",
     );
-    // try_cross_validation builds the message with the fold number; this call raises it.
+    // checked_cross_validation builds the message with the fold number; this call raises it.
     #[expect(
         clippy::panic,
         reason = "the message names the fold that has no training rows and how to fix it"
     )]
     targets.unwrap_or_else(|message| panic!("{message}"))
+}
+
+/// Perform k-fold cross-validation, or say what is wrong with the input.
+///
+/// The result has the same bits as the result of [`svm_cross_validation`] at the same place in the
+/// random stream. An error in the input leaves the random stream as it was.
+///
+/// A fold can train a ν-SVC model without a meaning, as [`svm_train`] explains. As in C, that fold
+/// still gives predictions and no error.
+///
+/// # Errors
+///
+/// Returns [`SvmError::InvalidParameter`] for each input that
+/// [`try_svm_train`](crate::train::try_svm_train) rejects before it trains, for a number of labels
+/// that differs from the number of rows, and for a classification fold without training rows.
+///
+/// # Example
+///
+/// ```
+/// use libsvm_rs::cross_validation::try_svm_cross_validation;
+/// use libsvm_rs::io::load_problem_from_reader;
+/// use libsvm_rs::{KernelType, SvmParameter};
+/// let problem = load_problem_from_reader(&b"-1 1:-2\n-1 1:-1\n1 1:1\n1 1:2\n"[..])?;
+/// let param = SvmParameter { kernel_type: KernelType::Linear, ..Default::default() };
+/// assert_eq!(try_svm_cross_validation(&problem, &param, 2)?.len(), 4);
+/// // One fold leaves no rows for training.
+/// assert!(try_svm_cross_validation(&problem, &param, 1).is_err());
+/// Ok::<(), libsvm_rs::SvmError>(())
+/// ```
+pub fn try_svm_cross_validation(
+    prob: &SvmProblem,
+    param: &SvmParameter,
+    nr_fold: usize,
+) -> Result<Vec<f64>, SvmError> {
+    check_training_input(prob, param)?;
+    // One-class training accepts any number of labels, and cross-validation does not.
+    if prob.labels.len() != prob.instances.len() {
+        return Err(SvmError::InvalidParameter(format!(
+            "labels length ({}) does not match instance length ({})",
+            prob.labels.len(),
+            prob.instances.len()
+        )));
+    }
+    checked_cross_validation(prob, param, nr_fold)
+        .ok_or_else(|| {
+            SvmError::InvalidParameter("fold offsets overflow; use fewer rows or folds".into())
+        })?
+        .map_err(SvmError::InvalidParameter)
 }
 
 /// Returns the first fold that holds every row, so classification training gets none.
@@ -170,20 +221,21 @@ fn first_empty_training_fold(
         .position(|bounds| matches!(bounds, [begin, end] if end.checked_sub(*begin) == Some(rows)))
 }
 
+/// The rows in fold order, and the place where each fold starts.
+type Folds = (Vec<usize>, Vec<usize>);
+
+/// Share the rows among the folds. Returns `Err` with the first classification fold that holds
+/// every row, before it draws a random number.
 // The caller has checked row lengths and normalized the fold count.
 pub(crate) fn cross_validation_folds(
     labels: &[f64],
     param: &SvmParameter,
     nr_fold: usize,
-) -> Option<(Vec<usize>, Vec<usize>)> {
+) -> Option<Result<Folds, usize>> {
     let l = labels.len();
     let mut perm: Vec<usize> = (0..l).collect();
     let fold_start = if is_stratified_cv(param, nr_fold, l) {
         let grouped = group_classes(labels)?;
-        let mut index = grouped.perm;
-        for (&start, &count) in grouped.start.iter().zip(&grouped.count) {
-            shuffle_range(&mut index, start, count)?;
-        }
         let fold_count: Vec<usize> = (0..nr_fold)
             .map(|i| {
                 grouped.count.iter().try_fold(0usize, |total, &count| {
@@ -194,6 +246,13 @@ pub(crate) fn cross_validation_folds(
             })
             .collect::<Option<_>>()?;
         let starts = fold_starts(&fold_count)?;
+        if let Some(fold) = first_empty_training_fold(param, &starts, l) {
+            return Some(Err(fold));
+        }
+        let mut index = grouped.perm;
+        for (&start, &count) in grouped.start.iter().zip(&grouped.count) {
+            shuffle_range(&mut index, start, count)?;
+        }
         let mut offsets = vec![0usize; nr_fold];
         for (&start, &count) in grouped.start.iter().zip(&grouped.count) {
             for (i, offset) in offsets.iter_mut().enumerate() {
@@ -212,7 +271,6 @@ pub(crate) fn cross_validation_folds(
         }
         starts
     } else {
-        shuffle_range(&mut perm, 0, l)?;
         let counts: Vec<usize> = (0..nr_fold)
             .map(|i| {
                 let begin = i.checked_mul(l)?.checked_div(nr_fold)?;
@@ -220,14 +278,19 @@ pub(crate) fn cross_validation_folds(
                 end.checked_sub(begin)
             })
             .collect::<Option<_>>()?;
-        fold_starts(&counts)?
+        let starts = fold_starts(&counts)?;
+        if let Some(fold) = first_empty_training_fold(param, &starts, l) {
+            return Some(Err(fold));
+        }
+        shuffle_range(&mut perm, 0, l)?;
+        starts
     };
-    Some((perm, fold_start))
+    Some(Ok((perm, fold_start)))
 }
 
 /// Returns `None` for inconsistent inputs and `Some(Err(message))` for a classification
 /// fold with no training rows. The message is the text of the panic in the caller.
-fn try_cross_validation(
+fn checked_cross_validation(
     prob: &SvmProblem,
     param: &SvmParameter,
     mut nr_fold: usize,
@@ -251,13 +314,15 @@ fn try_cross_validation(
         ));
         nr_fold = l;
     }
-    let (perm, fold_start) = cross_validation_folds(&prob.labels, param, nr_fold)?;
-    if let Some(fold) = first_empty_training_fold(param, &fold_start, l) {
-        return Some(Err(format!(
-            "fold {} of {nr_fold} has no training rows; use more folds, up to one per row, or add more rows",
-            fold.checked_add(1)?
-        )));
-    }
+    let (perm, fold_start) = match cross_validation_folds(&prob.labels, param, nr_fold)? {
+        Ok(folds) => folds,
+        Err(fold) => {
+            return Some(Err(format!(
+                "fold {} of {nr_fold} has no training rows; use more folds, up to one per row, or add more rows",
+                fold.checked_add(1)?
+            )));
+        }
+    };
     let mut target = vec![0.0; l];
     #[cfg(feature = "rayon")]
     if !param.probability {
@@ -326,7 +391,7 @@ mod tests {
             labels: vec![1.0],
             instances: Vec::new(),
         };
-        assert!(try_cross_validation(&problem, &SvmParameter::default(), 2).is_none());
+        assert!(checked_cross_validation(&problem, &SvmParameter::default(), 2).is_none());
     }
 
     fn line_problem(labels: &[f64]) -> SvmProblem {
@@ -368,7 +433,7 @@ mod tests {
         // One row per class: stratified assignment puts every row in the last fold.
         let problem = line_problem(&[1.0, 2.0, 3.0]);
         for svm_type in [SvmType::CSvc, SvmType::NuSvc] {
-            let result = try_cross_validation(&problem, &linear_param(svm_type), 2);
+            let result = checked_cross_validation(&problem, &linear_param(svm_type), 2);
             assert_eq!(
                 result,
                 Some(Err("fold 2 of 2 has no training rows; use more folds, up to one per row, or add more rows".to_string()))
@@ -376,7 +441,7 @@ mod tests {
         }
         // One fold holds every row, whatever the class sizes.
         let problem = line_problem(&[1.0, -1.0, 1.0, -1.0]);
-        let result = try_cross_validation(&problem, &linear_param(SvmType::CSvc), 1);
+        let result = checked_cross_validation(&problem, &linear_param(SvmType::CSvc), 1);
         assert!(
             matches!(result, Some(Err(message)) if message.starts_with("fold 1 of 1 has no training rows")),
         );
