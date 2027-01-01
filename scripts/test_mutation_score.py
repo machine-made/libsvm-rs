@@ -104,7 +104,9 @@ class MutationScoreTests(unittest.TestCase):
             data = json.loads(text)
             data["outcomes"].insert(0, {"scenario": "Baseline", "summary": first})
             path.write_text(json.dumps(data))
-            self.assert_red(f"results of the tests without a mutant: [{first!r}, 'Success']")
+            self.assert_red(
+                f"results of the tests without a mutant: [{first!r}, 'Success']"
+            )
 
     def test_minimum_outside_0_to_100_is_refused(self) -> None:
         self.assertEqual(self.run_script(minimum=-1).returncode, 2)
