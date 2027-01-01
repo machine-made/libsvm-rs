@@ -4,6 +4,10 @@
 //   g++ -O3 -o /tmp/c_cases scripts/c_cases.cpp vendor/libsvm/svm.cpp
 //   /tmp/c_cases < crates/libsvm/tests/c_cases/cases.txt > crates/libsvm/tests/c_cases/expected.txt
 //
+// Run it with glibc 2.43 or older. Since glibc 2.44, tanh is correctly rounded and a few cases with
+// the sigmoid kernel end in other digits: put those cases, each with its line "case N", from a
+// run with glibc 2.44 or newer into expected_rounded_tanh.txt.
+//
 // For each case: the messages of the training, the model file, and for each row the decision
 // values and then the label and the probabilities, if the model has them. All cases run in one
 // process, because the training of probabilities uses rand().
@@ -81,10 +85,13 @@ static void run(const std::string &options, const std::vector<std::string> &line
     std::fflush(stdout);
     char path[] = "/tmp/c_cases_model_XXXXXX";
     const int descriptor = mkstemp(path);
-    if (descriptor < 0 || close(descriptor) != 0) std::exit(1);
-    if (svm_save_model(path, model) != 0) std::exit(1);
-    FILE *file = std::fopen(path, "r");
-    if (file == nullptr) std::exit(1);
+    if (descriptor < 0) std::exit(1);
+    const bool saved = close(descriptor) == 0 && svm_save_model(path, model) == 0;
+    FILE *file = saved ? std::fopen(path, "r") : nullptr;
+    if (file == nullptr) {
+        std::remove(path);
+        std::exit(1);
+    }
     for (int c; (c = std::fgetc(file)) != EOF;) std::putchar(c);
     std::fclose(file);
     std::remove(path);
@@ -127,5 +134,6 @@ int main() {
             lines.push_back(line);
         }
     }
-    if (std::fflush(stdout) != 0 || std::ferror(stdout) != 0) return 1;
+    // std::cin reads through stdin, which alone knows about a read error.
+    if (std::ferror(stdin) != 0 || std::fflush(stdout) != 0 || std::ferror(stdout) != 0) return 1;
 }

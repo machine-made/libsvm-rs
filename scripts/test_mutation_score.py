@@ -35,13 +35,19 @@ class MutationScoreTests(unittest.TestCase):
         folder = self.root / f"part-{number}"
         (folder / "mutants.out").mkdir(parents=True, exist_ok=True)
         (folder / "versions.txt").write_text("rustc 1\n")
-        (folder / "all-mutants.json").write_text(json.dumps([{"name": name} for name in listed]))
-        outcomes: list[dict[str, object]] = [{"scenario": "Baseline", "summary": baseline}]
+        (folder / "all-mutants.json").write_text(
+            json.dumps([{"name": name} for name in listed])
+        )
+        outcomes: list[dict[str, object]] = [
+            {"scenario": "Baseline", "summary": baseline}
+        ]
         outcomes += [
             {"scenario": {"Mutant": {"name": name}}, "summary": summary}
             for name, summary in results.items()
         ]
-        (folder / "mutants.out/outcomes.json").write_text(json.dumps({"outcomes": outcomes}))
+        (folder / "mutants.out/outcomes.json").write_text(
+            json.dumps({"outcomes": outcomes})
+        )
 
     def run_script(self, minimum: int = 60) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -89,14 +95,18 @@ class MutationScoreTests(unittest.TestCase):
 
     def test_failed_tests_without_a_mutant_are_red(self) -> None:
         self.part(1, {}, baseline="Failure")
-        self.assert_red("the tests without a mutant ended with Failure")
+        self.assert_red("results of the tests without a mutant: ['Failure']")
 
     def test_two_results_without_a_mutant_are_red(self) -> None:
         path = self.root / "part-1/mutants.out/outcomes.json"
-        data = json.loads(path.read_text())
-        data["outcomes"].insert(0, {"scenario": "Baseline", "summary": "Failure"})
-        path.write_text(json.dumps(data))
-        self.assert_red("the tests without a mutant have two results")
+        text = path.read_text()
+        for first in ("Failure", None, "Success"):
+            data = json.loads(text)
+            data["outcomes"].insert(0, {"scenario": "Baseline", "summary": first})
+            path.write_text(json.dumps(data))
+            self.assert_red(
+                f"results of the tests without a mutant: [{first!r}, 'Success']"
+            )
 
     def test_minimum_outside_0_to_100_is_refused(self) -> None:
         self.assertEqual(self.run_script(minimum=-1).returncode, 2)
@@ -107,7 +117,9 @@ class MutationScoreTests(unittest.TestCase):
         self.assert_red("part-1: its tools have other versions")
 
     def test_different_lists_are_red(self) -> None:
-        self.part(1, {"b": "Timeout", "d": "Unviable", "f": "CaughtMutant"}, listed=ALL[1:])
+        self.part(
+            1, {"b": "Timeout", "d": "Unviable", "f": "CaughtMutant"}, listed=ALL[1:]
+        )
         self.assert_red("part-1: its list of mutants differs")
 
     def test_mutant_in_two_parts_is_red(self) -> None:

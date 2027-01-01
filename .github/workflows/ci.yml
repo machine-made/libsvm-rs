@@ -7,6 +7,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A new push to a pull request stops the older run. Runs on main never stop.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.run_attempt == '1' && github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -96,7 +101,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - name: Build C reference tools
-        run: make -C vendor/libsvm
+        run: |
+          python3 scripts/reference_source.py check vendor/libsvm
+          make -C vendor/libsvm
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --locked
       # The complete list proves later that the parts leave no mutant out. The versions
@@ -104,8 +111,9 @@ jobs:
       - name: List all mutants
         run: |
           mkdir "$RUNNER_TEMP/part"
-          { rustc --version; cargo mutants --version; } > "$RUNNER_TEMP/part/versions.txt"
-          cargo mutants $MUTANTS --list --json > "$RUNNER_TEMP/part/all-mutants.json"
+          { rustc --version; cargo mutants --version; g++ --version | head -n 1; } > "$RUNNER_TEMP/part/versions.txt"
+          read -ra flags <<< "$MUTANTS"
+          cargo mutants "${flags[@]}" --list --json > "$RUNNER_TEMP/part/all-mutants.json"
       # Round-robin spreads slow mutants over all parts. cargo-mutants exits with 2
       # when a mutant survives and with 3 when one times out; the score counts both.
       # All other codes are failures.
@@ -113,8 +121,12 @@ jobs:
         env:
           SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
         run: |
+          # A fault can make a loop that asks for memory without end. That ended a whole
+          # part once. With 6 GiB for each process, only the faulty test stops.
+          ulimit -v 6291456
           code=0
-          cargo mutants $MUTANTS --jobs 4 --shard "$SHARD" --sharding round-robin --output "$RUNNER_TEMP/part" || code=$?
+          read -ra flags <<< "$MUTANTS"
+          cargo mutants "${flags[@]}" --jobs 4 --shard "$SHARD" --sharding round-robin --output "$RUNNER_TEMP/part" || code=$?
           case "$code" in
             0|2|3) ;;
             *) echo "cargo-mutants failed with exit code $code"; exit "$code" ;;
@@ -244,7 +256,9 @@ jobs:
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked
       - name: Build C reference tools
-        run: make -C vendor/libsvm
+        run: |
+          python3 scripts/reference_source.py check vendor/libsvm
+          make -C vendor/libsvm
       - name: Enforce coverage thresholds
         run: bash scripts/check_coverage_thresholds.sh
       - name: Generate coverage

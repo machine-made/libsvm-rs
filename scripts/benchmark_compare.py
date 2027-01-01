@@ -305,18 +305,24 @@ def write_report(
     lines.append("")
     lines.append(f"Date: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%SZ')}")
     lines.append("")
-    lines.append("This report compares CLI performance of Rust (`svm-*-rs`) vs C (`vendor/libsvm`).")
+    lines.append(
+        "This report compares CLI performance of Rust (`svm-*-rs`) vs C (`vendor/libsvm`)."
+    )
     lines.append("")
     lines.append("## Method")
     lines.append("")
     lines.append(f"- Warmup runs per command: `{warmup}`")
     lines.append(f"- Measured runs per command: `{runs}`")
-    lines.append("- Timing metric: wall clock (`perf_counter_ns`) per command invocation")
+    lines.append(
+        "- Timing metric: wall clock (`perf_counter_ns`) per command invocation"
+    )
     lines.append("- Summary metric: per-case median and p95 from repeated runs")
     lines.append("")
     lines.append("## Aggregate Results")
     lines.append("")
-    lines.append("| Operation | Cases | Rust median-of-medians (ms) | C median-of-medians (ms) | Rust/C median ratio | Rust/C p95 ratio | Worst-case ratio |")
+    lines.append(
+        "| Operation | Cases | Rust median-of-medians (ms) | C median-of-medians (ms) | Rust/C median ratio | Rust/C p95 ratio | Worst-case ratio |"
+    )
     lines.append("|---|---:|---:|---:|---:|---:|---:|")
 
     for op_name in sorted(aggregate_stats.keys()):
@@ -370,8 +376,9 @@ def main() -> None:
     # Ensure precomputed datasets exist.
     run(["python3", str(scripts_dir / "generate_precomputed_datasets.py")], quiet=True)
 
-    rust_train = root / "target" / "release" / "svm-train-rs"
-    rust_predict = root / "target" / "release" / "svm-predict-rs"
+    rust_bin = root / (os.environ.get("CARGO_TARGET_DIR") or "target") / "release"
+    rust_train = rust_bin / "svm-train-rs"
+    rust_predict = rust_bin / "svm-predict-rs"
     c_train = root / "vendor" / "libsvm" / "svm-train"
     c_predict = root / "vendor" / "libsvm" / "svm-predict"
 

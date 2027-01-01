@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -139,12 +139,22 @@ def stream_copy_lines(src: Path, dst: Path, max_lines: Optional[int] = None) -> 
     return count
 
 
-def split_single_file(src: Path, train_dst: Path, test_dst: Path, train_rows: int, test_rows: Optional[int]) -> Tuple[int, int]:
+def split_single_file(
+    src: Path,
+    train_dst: Path,
+    test_dst: Path,
+    train_rows: int,
+    test_rows: Optional[int],
+) -> Tuple[int, int]:
     train_dst.parent.mkdir(parents=True, exist_ok=True)
     test_dst.parent.mkdir(parents=True, exist_ok=True)
     n_train = 0
     n_test = 0
-    with open_text_reader(src) as f_in, train_dst.open("w", encoding="utf-8") as f_train, test_dst.open("w", encoding="utf-8") as f_test:
+    with (
+        open_text_reader(src) as f_in,
+        train_dst.open("w", encoding="utf-8") as f_train,
+        test_dst.open("w", encoding="utf-8") as f_test,
+    ):
         for i, line in enumerate(f_in):
             if i < train_rows:
                 f_train.write(line)
@@ -199,14 +209,19 @@ def ensure_processed_dataset(paths: Paths, dataset_id: str) -> Tuple[Path, Path]
     return train_out, test_out
 
 
-def ensure_subset(src: Path, dataset_id: str, subset_kind: str, size: int, subsets_dir: Path) -> Path:
+def ensure_subset(
+    src: Path, dataset_id: str, subset_kind: str, size: int, subsets_dir: Path
+) -> Path:
     out = subsets_dir / dataset_id / f"{subset_kind}_{size}.svm"
     if out.exists():
         return out
 
     out.parent.mkdir(parents=True, exist_ok=True)
     count = 0
-    with src.open("r", encoding="utf-8") as f_in, out.open("w", encoding="utf-8") as f_out:
+    with (
+        src.open("r", encoding="utf-8") as f_in,
+        out.open("w", encoding="utf-8") as f_out,
+    ):
         for line in f_in:
             f_out.write(line)
             count += 1
@@ -240,7 +255,9 @@ def read_predictions(path: Path) -> List[float]:
     return out
 
 
-def calc_metrics(task: str, labels: List[float], rust_preds: List[float], c_preds: List[float]) -> Dict[str, float]:
+def calc_metrics(
+    task: str, labels: List[float], rust_preds: List[float], c_preds: List[float]
+) -> Dict[str, float]:
     if len(labels) != len(rust_preds) or len(labels) != len(c_preds):
         raise RuntimeError("label/pred length mismatch")
 
@@ -288,7 +305,18 @@ def ensure_binaries(root: Path) -> Tuple[Path, Path, Path, Path]:
 
     if not rust_train.exists() or not rust_predict.exists():
         print("Building Rust release binaries...")
-        run(["cargo", "build", "--release", "-p", "svm-train-rs", "-p", "svm-predict-rs"], quiet=False)
+        run(
+            [
+                "cargo",
+                "build",
+                "--release",
+                "-p",
+                "svm-train-rs",
+                "-p",
+                "svm-predict-rs",
+            ],
+            quiet=False,
+        )
 
     if not c_train.exists() or not c_predict.exists():
         print("Building C reference binaries...")
@@ -297,7 +325,15 @@ def ensure_binaries(root: Path) -> Tuple[Path, Path, Path, Path]:
     return rust_train, rust_predict, c_train, c_predict
 
 
-def build_train_cmd(binary: Path, svm_type: int, kernel: int, c_value: float, train_file: Path, model_file: Path, gamma: Optional[float]) -> List[str]:
+def build_train_cmd(
+    binary: Path,
+    svm_type: int,
+    kernel: int,
+    c_value: float,
+    train_file: Path,
+    model_file: Path,
+    gamma: Optional[float],
+) -> List[str]:
     cmd = [
         str(binary),
         "-q",
@@ -314,7 +350,9 @@ def build_train_cmd(binary: Path, svm_type: int, kernel: int, c_value: float, tr
     return cmd
 
 
-def build_predict_cmd(binary: Path, test_file: Path, model_file: Path, pred_file: Path) -> List[str]:
+def build_predict_cmd(
+    binary: Path, test_file: Path, model_file: Path, pred_file: Path
+) -> List[str]:
     return [str(binary), "-q", str(test_file), str(model_file), str(pred_file)]
 
 
@@ -345,7 +383,9 @@ def format_class_label(v: float) -> str:
     return f"{v:g}"
 
 
-def build_confusion_counts(labels: List[float], preds: List[float], classes: List[float]) -> np.ndarray:
+def build_confusion_counts(
+    labels: List[float], preds: List[float], classes: List[float]
+) -> np.ndarray:
     idx = {label: i for i, label in enumerate(classes)}
     mat = np.zeros((len(classes), len(classes)), dtype=np.int64)
     for y_true, y_pred in zip(labels, preds):
@@ -402,7 +442,15 @@ def plot_confusion_matrices(
                 for j in range(mat.shape[1]):
                     val = int(mat[i, j])
                     color = "white" if val > threshold else "black"
-                    ax.text(j, i, str(val), ha="center", va="center", fontsize=8, color=color)
+                    ax.text(
+                        j,
+                        i,
+                        str(val),
+                        ha="center",
+                        va="center",
+                        fontsize=8,
+                        color=color,
+                    )
 
     fig.suptitle(
         f"{dataset_id} baseline confusion (kernel={kernel_name(kernel)}, C={c_value:g}, "
@@ -465,7 +513,9 @@ def plot_regression_residuals(
     ax.legend()
 
     ax = axes[1, 1]
-    ax.scatter(y_true[idx], delta[idx], s=6, alpha=0.25, edgecolors="none", label="Rust - C++")
+    ax.scatter(
+        y_true[idx], delta[idx], s=6, alpha=0.25, edgecolors="none", label="Rust - C++"
+    )
     ax.axhline(0.0, color="black", linestyle="--", linewidth=1)
     ax.set_title("Rust-C++ delta vs true")
     ax.set_xlabel("True")
@@ -483,11 +533,14 @@ def plot_regression_residuals(
     plt.close(fig)
 
 
-def select_baseline_case(rows: List[Dict[str, object]], baseline_kernel: int, baseline_c: float) -> Optional[Dict[str, object]]:
+def select_baseline_case(
+    rows: List[Dict[str, object]], baseline_kernel: int, baseline_c: float
+) -> Optional[Dict[str, object]]:
     baseline_rows = [
         r
         for r in rows
-        if int(r["kernel"]) == baseline_kernel and abs(float(r["c_value"]) - baseline_c) < 1e-12
+        if int(r["kernel"]) == baseline_kernel
+        and abs(float(r["c_value"]) - baseline_c) < 1e-12
     ]
     if not baseline_rows:
         return None
@@ -515,15 +568,21 @@ def run_one_case(
     tmp_dir: Path,
     keep_artifacts: bool = False,
 ) -> Dict[str, object]:
-    case_tag = f"{dataset_id}_s{svm_type}_k{kernel}_c{sanitize_float(c_value)}_n{train_rows}"
+    case_tag = (
+        f"{dataset_id}_s{svm_type}_k{kernel}_c{sanitize_float(c_value)}_n{train_rows}"
+    )
 
     r_model = tmp_dir / f"rust_{case_tag}.model"
     c_model = tmp_dir / f"c_{case_tag}.model"
     r_pred = tmp_dir / f"rust_{case_tag}.pred"
     c_pred = tmp_dir / f"c_{case_tag}.pred"
 
-    rust_train_cmd = build_train_cmd(rust_train, svm_type, kernel, c_value, train_file, r_model, gamma)
-    c_train_cmd = build_train_cmd(c_train, svm_type, kernel, c_value, train_file, c_model, gamma)
+    rust_train_cmd = build_train_cmd(
+        rust_train, svm_type, kernel, c_value, train_file, r_model, gamma
+    )
+    c_train_cmd = build_train_cmd(
+        c_train, svm_type, kernel, c_value, train_file, c_model, gamma
+    )
     rust_predict_cmd = build_predict_cmd(rust_predict, test_file, r_model, r_pred)
     c_predict_cmd = build_predict_cmd(c_predict, test_file, c_model, c_pred)
 
@@ -590,7 +649,12 @@ def run_one_case(
     return out
 
 
-def write_report(option_title: str, config: Dict[str, object], results: List[Dict[str, object]], out_md: Path) -> None:
+def write_report(
+    option_title: str,
+    config: Dict[str, object],
+    results: List[Dict[str, object]],
+    out_md: Path,
+) -> None:
     lines: List[str] = []
     lines.append(f"# {option_title} Results")
     lines.append("")
@@ -606,7 +670,9 @@ def write_report(option_title: str, config: Dict[str, object], results: List[Dic
     lines.append("")
     lines.append("## Cases")
     lines.append("")
-    lines.append("| Dataset | Kernel | C | Train rows | Test rows | Train Rust/C ratio | Predict Rust/C ratio | Metric summary |")
+    lines.append(
+        "| Dataset | Kernel | C | Train rows | Test rows | Train Rust/C ratio | Predict Rust/C ratio | Metric summary |"
+    )
     lines.append("|---|---|---:|---:|---:|---:|---:|---|")
 
     for row in results:
@@ -652,11 +718,18 @@ def print_terminal_summary(results: List[Dict[str, object]]) -> None:
         print(f"{ds:<22} {k:<8} {tr:>10.3f} {pr:>10.3f}")
 
 
-def plot_dataset_curves(dataset_id: str, rows: List[Dict[str, object]], out_png: Path, baseline_kernel: int, baseline_c: float) -> None:
+def plot_dataset_curves(
+    dataset_id: str,
+    rows: List[Dict[str, object]],
+    out_png: Path,
+    baseline_kernel: int,
+    baseline_c: float,
+) -> None:
     baseline = [
         r
         for r in rows
-        if int(r["kernel"]) == baseline_kernel and abs(float(r["c_value"]) - baseline_c) < 1e-12
+        if int(r["kernel"]) == baseline_kernel
+        and abs(float(r["c_value"]) - baseline_c) < 1e-12
     ]
     if not baseline:
         return
@@ -725,7 +798,9 @@ def plot_dataset_curves(dataset_id: str, rows: List[Dict[str, object]], out_png:
     ax.grid(True, alpha=0.3)
     ax.legend()
 
-    fig.suptitle(f"{dataset_id} (kernel={kernel_name(baseline_kernel)}, C={baseline_c:g})")
+    fig.suptitle(
+        f"{dataset_id} (kernel={kernel_name(baseline_kernel)}, C={baseline_c:g})"
+    )
     fig.tight_layout()
     out_png.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_png, dpi=300, bbox_inches="tight")
@@ -735,7 +810,11 @@ def plot_dataset_curves(dataset_id: str, rows: List[Dict[str, object]], out_png:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, help="Path to option config JSON")
-    parser.add_argument("--download-only", action="store_true", help="Only download and prepare datasets")
+    parser.add_argument(
+        "--download-only",
+        action="store_true",
+        help="Only download and prepare datasets",
+    )
     args = parser.parse_args()
 
     config_path = Path(args.config).resolve()
@@ -783,7 +862,9 @@ def main() -> None:
     train_sizes_cfg: Dict[str, List[int]] = {
         k: [int(x) for x in vals] for k, vals in config.get("train_sizes", {}).items()
     }
-    test_rows_cfg: Dict[str, int] = {k: int(v) for k, v in config.get("test_rows", {}).items()}
+    test_rows_cfg: Dict[str, int] = {
+        k: int(v) for k, v in config.get("test_rows", {}).items()
+    }
 
     results: List[Dict[str, object]] = []
 
@@ -794,12 +875,17 @@ def main() -> None:
         full_train_rows = count_lines(train_full)
         full_test_rows = count_lines(test_full)
 
-        train_sizes = train_sizes_cfg.get(dataset_id, [min(2000, full_train_rows), min(10000, full_train_rows), full_train_rows])
+        train_sizes = train_sizes_cfg.get(
+            dataset_id,
+            [min(2000, full_train_rows), min(10000, full_train_rows), full_train_rows],
+        )
         train_sizes = sorted({min(s, full_train_rows) for s in train_sizes if s > 0})
 
         test_rows = min(test_rows_cfg.get(dataset_id, full_test_rows), full_test_rows)
         if test_rows < full_test_rows:
-            test_file = ensure_subset(test_full, dataset_id, "test", test_rows, paths.subsets_dir)
+            test_file = ensure_subset(
+                test_full, dataset_id, "test", test_rows, paths.subsets_dir
+            )
         else:
             test_file = test_full
 
@@ -807,7 +893,9 @@ def main() -> None:
 
         for size in train_sizes:
             if size < full_train_rows:
-                train_file = ensure_subset(train_full, dataset_id, "train", size, paths.subsets_dir)
+                train_file = ensure_subset(
+                    train_full, dataset_id, "train", size, paths.subsets_dir
+                )
             else:
                 train_file = train_full
 
@@ -836,7 +924,10 @@ def main() -> None:
                         c_train=c_train,
                         c_predict=c_predict,
                         tmp_dir=paths.tmp_dir,
-                        keep_artifacts=(kernel == baseline_kernel and abs(c_value - baseline_c) < 1e-12),
+                        keep_artifacts=(
+                            kernel == baseline_kernel
+                            and abs(c_value - baseline_c) < 1e-12
+                        ),
                     )
                     results.append(row)
 
@@ -845,7 +936,9 @@ def main() -> None:
         json.dumps(
             {
                 "metadata": {
-                    "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "generated_utc": datetime.now(timezone.utc).strftime(
+                        "%Y-%m-%dT%H:%M:%SZ"
+                    ),
                     "config": config,
                 },
                 "results": results,
@@ -889,7 +982,9 @@ def main() -> None:
             baseline_kernel=baseline_kernel,
             baseline_c=baseline_c,
         )
-        baseline_row = select_baseline_case(ds_rows, baseline_kernel=baseline_kernel, baseline_c=baseline_c)
+        baseline_row = select_baseline_case(
+            ds_rows, baseline_kernel=baseline_kernel, baseline_c=baseline_c
+        )
         if baseline_row is None:
             continue
         artifacts = baseline_row.get("artifacts")
@@ -898,7 +993,11 @@ def main() -> None:
         rust_pred_path = artifacts.get("rust_pred")
         c_pred_path = artifacts.get("c_pred")
         test_file_path = artifacts.get("test_file")
-        if not isinstance(rust_pred_path, str) or not isinstance(c_pred_path, str) or not isinstance(test_file_path, str):
+        if (
+            not isinstance(rust_pred_path, str)
+            or not isinstance(c_pred_path, str)
+            or not isinstance(test_file_path, str)
+        ):
             continue
         labels = read_labels(Path(test_file_path))
         rust_preds = read_predictions(Path(rust_pred_path))
@@ -929,13 +1028,25 @@ def main() -> None:
             print(f"Wrote {out_diag}")
 
     report_path = paths.output_dir / "report.md"
-    write_report(str(config.get("title", config.get("option_id", "Scientific Demo"))), config, results, report_path)
+    write_report(
+        str(config.get("title", config.get("option_id", "Scientific Demo"))),
+        config,
+        results,
+        report_path,
+    )
     print_terminal_summary(results)
 
     # Update global cross-option timing figure.
     comparison_script = root / "examples" / "common" / "make_comparison_figure.py"
     subprocess.run(
-        ["python3", str(comparison_script), "--root", str(root), "--out", "examples/comparison.png"],
+        [
+            "python3",
+            str(comparison_script),
+            "--root",
+            str(root),
+            "--out",
+            "examples/comparison.png",
+        ],
         check=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

@@ -77,7 +77,14 @@ def dedupe_cases(rows: List[Dict[str, object]]) -> List[Dict[str, object]]:
     for row in rows:
         by_key[unique_case_key(row)] = row
     out = list(by_key.values())
-    out.sort(key=lambda r: (str(r["dataset"]), int(r["kernel"]), float(r["c_value"]), int(r["train_rows"])))
+    out.sort(
+        key=lambda r: (
+            str(r["dataset"]),
+            int(r["kernel"]),
+            float(r["c_value"]),
+            int(r["train_rows"]),
+        )
+    )
     return out
 
 
@@ -107,7 +114,9 @@ def median_of(op: Dict[str, object], impl: str) -> float:
     return float(np.median(samples))
 
 
-def bootstrap_ci_median(values: np.ndarray, rng: np.random.Generator, n_boot: int = 2000) -> Tuple[float, float]:
+def bootstrap_ci_median(
+    values: np.ndarray, rng: np.random.Generator, n_boot: int = 2000
+) -> Tuple[float, float]:
     if values.size < 2:
         v = float(values[0]) if values.size == 1 else float("nan")
         return v, v
@@ -149,7 +158,12 @@ def rows_to_points(rows: List[Dict[str, object]]) -> List[CasePoint]:
         train_c = median_of(train, "c")
         pred_r = median_of(predict, "rust")
         pred_c = median_of(predict, "c")
-        if not np.isfinite(train_r) or not np.isfinite(train_c) or not np.isfinite(pred_r) or not np.isfinite(pred_c):
+        if (
+            not np.isfinite(train_r)
+            or not np.isfinite(train_c)
+            or not np.isfinite(pred_r)
+            or not np.isfinite(pred_c)
+        ):
             continue
         if train_c <= 0.0 or pred_c <= 0.0:
             continue
@@ -302,8 +316,12 @@ def make_plot(points: List[CasePoint], out_png: Path) -> None:
     ax.hist(train_ratios, bins=bins, alpha=0.58, label="Train", color="#1f77b4")
     ax.hist(pred_ratios, bins=bins, alpha=0.58, label="Predict", color="#ff7f0e")
     ax.axvline(1.0, color="k", linestyle="--", linewidth=1)
-    ax.axvline(float(np.median(train_ratios)), color="#1f77b4", linestyle=":", linewidth=1.3)
-    ax.axvline(float(np.median(pred_ratios)), color="#ff7f0e", linestyle=":", linewidth=1.3)
+    ax.axvline(
+        float(np.median(train_ratios)), color="#1f77b4", linestyle=":", linewidth=1.3
+    )
+    ax.axvline(
+        float(np.median(pred_ratios)), color="#ff7f0e", linestyle=":", linewidth=1.3
+    )
     ax.set_xlabel("Rust/C++ ratio")
     ax.set_ylabel("Case count")
     ax.set_title("Ratio Distribution")
@@ -315,7 +333,9 @@ def make_plot(points: List[CasePoint], out_png: Path) -> None:
         for ds in datasets[:8]
     ]
     if legend_handles:
-        axes[0, 0].legend(handles=legend_handles, loc="upper left", fontsize=8, framealpha=0.9)
+        axes[0, 0].legend(
+            handles=legend_handles, loc="upper left", fontsize=8, framealpha=0.9
+        )
 
     run_min = min(min(p.train_run_count, p.pred_run_count) for p in points)
     run_max = max(max(p.train_run_count, p.pred_run_count) for p in points)
@@ -338,7 +358,9 @@ def make_plot(points: List[CasePoint], out_png: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".", help="Repository root")
-    parser.add_argument("--out", default="examples/comparison.png", help="Output figure path")
+    parser.add_argument(
+        "--out", default="examples/comparison.png", help="Output figure path"
+    )
     parser.add_argument(
         "--summary",
         default="examples/comparison_summary.json",
@@ -367,9 +389,13 @@ def main() -> None:
         )
 
     points = rows_to_points(dedupe_cases(rows))
-    points = [p for p in points if min(p.train_run_count, p.pred_run_count) >= args.min_runs]
+    points = [
+        p for p in points if min(p.train_run_count, p.pred_run_count) >= args.min_runs
+    ]
     if not points:
-        raise RuntimeError("No valid timing points extracted from inputs after run-count filtering.")
+        raise RuntimeError(
+            "No valid timing points extracted from inputs after run-count filtering."
+        )
 
     make_plot(points, out_png)
     write_summary(points, out_json)

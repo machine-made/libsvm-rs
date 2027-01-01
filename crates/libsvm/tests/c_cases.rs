@@ -5,6 +5,10 @@
 //! `scripts/c_cases.cpp`, which runs C. Together the problems reveal faults in the solver, the
 //! shrinking and the probability fits that no other test noticed. Add new cases at the end: the
 //! cases share one sequence of random numbers, so the place of a case changes its result.
+//!
+//! The C program takes `tanh` from the system. Since glibc 2.44, `tanh` is correctly rounded, which
+//! changes the last digits of a few cases with the sigmoid kernel, in C as in Rust.
+//! `c_cases/expected_rounded_tanh.txt` holds the output of C for these cases on such a system.
 
 #![expect(clippy::unwrap_used, reason = "Tests unwrap a known-valid result")]
 
@@ -12,6 +16,7 @@ use libsvm_rs::io::{format_17g, load_problem_from_reader, save_model_to_writer};
 use libsvm_rs::predict::{predict_probability, predict_values};
 use libsvm_rs::train::svm_train;
 use libsvm_rs::{KernelType, Message, SvmParameter, SvmType, check_parameter, set_message_handler};
+use std::hint::black_box;
 use std::sync::Mutex;
 
 /// The progress messages of the current training.
@@ -113,11 +118,42 @@ fn blocks(text: &str) -> Vec<String> {
     blocks
 }
 
+/// Whether `tanh` of this system is correctly rounded, as in glibc since 2.44.
+///
+/// Before, glibc gave 0.12435300177159619 here, with and without fused multiply-add. The choice
+/// depends on `tanh` alone and never on a result of the library.
+fn tanh_is_rounded() -> bool {
+    black_box(0.125_f64).tanh().to_bits() == 0.124_353_001_771_596_21_f64.to_bits()
+}
+
+/// The output of C for all cases on this system.
+fn expected_blocks(cases: &[String]) -> Vec<String> {
+    let mut expected = blocks(include_str!("c_cases/expected.txt"));
+    let rounded = include_str!("c_cases/expected_rounded_tanh.txt");
+    let numbers: Vec<usize> = rounded
+        .lines()
+        .filter_map(|line| line.strip_prefix("case "))
+        .map(|number| number.parse().unwrap())
+        .collect();
+    assert_eq!(numbers, [29, 30, 32, 34]);
+    for (number, block) in numbers.into_iter().zip(blocks(rounded)) {
+        let index = number.checked_sub(1).unwrap();
+        let options = cases.get(index).unwrap();
+        assert!(options.contains("-t 3"), "case {number} has no tanh");
+        let stored = expected.get_mut(index).unwrap();
+        assert_ne!(*stored, block, "case {number} needs no second output");
+        if tanh_is_rounded() {
+            *stored = block;
+        }
+    }
+    expected
+}
+
 /// All cases run in one test and in the order of the file, as in C.
 #[test]
 fn small_problems_train_and_predict_like_c() {
     let cases = blocks(include_str!("c_cases/cases.txt"));
-    let expected = blocks(include_str!("c_cases/expected.txt"));
+    let expected = expected_blocks(&cases);
     assert_eq!(cases.len(), expected.len());
     assert!(cases.len() > 40);
     set_message_handler(Some(record));

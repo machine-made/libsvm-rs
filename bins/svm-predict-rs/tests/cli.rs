@@ -21,8 +21,11 @@ fn workspace_root() -> PathBuf {
         .join("..")
 }
 
+/// A fresh copy of a file in `data`, so that a faulty tool can't damage the input of other tests.
 fn data_file(name: &str) -> PathBuf {
-    workspace_root().join("data").join(name)
+    let copy = unique_tmp_dir("data").join(name);
+    fs::copy(workspace_root().join("data").join(name), &copy).unwrap();
+    copy
 }
 
 fn unique_tmp_dir(tag: &str) -> PathBuf {
@@ -101,6 +104,99 @@ fn a_file_longer_than_one_part_gives_every_row_in_order() {
     assert!(long_summary.contains("/4320)"));
 }
 
+const PROBABILITY_MODEL: &str = "svm_type c_svc\nkernel_type linear\nnr_class 2\ntotal_sv 2\nrho 0.25\nlabel 1 -1\nprobA -1.5\nprobB 0.125\nnr_sv 1 1\nSV\n1 1:1 \n-1 2:1 \n";
+
+/// The tool predicts 4,096 rows at a time, so these files end before, at and after a part.
+#[test]
+fn probability_output_has_one_header_for_all_parts() {
+    let dir = unique_tmp_dir("svm-predict-prob-parts");
+    let (data, model, predictions) = (dir.join("data"), dir.join("model"), dir.join("out"));
+    fs::write(&model, PROBABILITY_MODEL).unwrap();
+    let rows = ["1 1:0.5 2:-1\n", "-1 1:-2 2:0.75\n", "1 2:3\n"];
+    let predict = |count: usize| {
+        let text: String = rows.iter().copied().cycle().take(count).collect();
+        fs::write(&data, text).unwrap();
+        let output = Command::new(bin_path())
+            .args(["-b", "1", "-q"])
+            .args([&data, &model, &predictions])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        fs::read_to_string(&predictions).unwrap()
+    };
+    // The text comes from vendor/libsvm/svm-predict.
+    let short = predict(3);
+    assert_eq!(
+        short,
+        "labels 1 -1\n1 0.851953 0.148047\n-1 0.00970848 0.990292\n-1 0.00669285 0.993307\n"
+    );
+    let (header, results) = short.split_once('\n').unwrap();
+    for count in [4095, 4096, 4097] {
+        let expected: Vec<&str> = std::iter::once(header)
+            .chain(results.lines().cycle().take(count))
+            .collect();
+        assert!(predict(count).lines().eq(expected), "{count} rows");
+    }
+}
+
+/// The reader takes the first part and closes. The rest does not fit into the pipe.
+#[cfg(unix)]
+#[test]
+fn a_write_error_after_the_first_part_is_an_error() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    use std::time::Duration;
+
+    let dir = unique_tmp_dir("svm-predict-late-error");
+    let (data, model, pipe) = (dir.join("data"), dir.join("model"), dir.join("pipe"));
+    fs::write(&model, PROBABILITY_MODEL).unwrap();
+    fs::write(&data, "1 1:0.5 2:-1\n".repeat(100_000)).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut tool = Command::new(bin_path())
+        .args([&data, &model, &pipe])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Opening the pipe waits for the tool. A tool that stops before that must not stop the test.
+    let (sender, lines) = channel();
+    let reader_end = pipe.clone();
+    std::thread::spawn(move || {
+        let reader = BufReader::new(fs::File::open(reader_end).unwrap());
+        let count = reader.lines().take(5000).map_while(Result::ok).count();
+        sender.send(count).unwrap();
+    });
+    let mut count = Err(RecvTimeoutError::Timeout);
+    for _ in 0..20 {
+        let ended = tool.try_wait().unwrap().is_some();
+        // After the tool ends, its reader still has this second for the last lines.
+        count = lines.recv_timeout(Duration::from_secs(1));
+        if count.is_ok() || ended {
+            break;
+        }
+    }
+    if count.is_err() {
+        // The tool has ended already, or it hangs.
+        tool.kill().unwrap();
+    }
+    fs::remove_file(&pipe).unwrap();
+
+    let output = tool.wait_with_output().unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(count, Ok(5000), "{stderr}");
+    assert!(stderr.contains("pipe"), "{stderr}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!stdout.contains("Accuracy"), "{stdout}");
+}
+
 #[test]
 fn probability_flag_rejected_for_non_probability_model() {
     let dir = unique_tmp_dir("svm-predict-prob");
@@ -118,6 +214,33 @@ fn probability_flag_rejected_for_non_probability_model() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("Model does not support probability estimates"));
+}
+
+#[test]
+fn regression_probability_text_matches_libsvm() {
+    // The text and the predictions come from vendor/libsvm/svm-predict.
+    let dir = unique_tmp_dir("svm-predict-svr-prob");
+    let (data, model, predictions) = (dir.join("data"), dir.join("model"), dir.join("out"));
+    fs::write(&data, "1 1:1\n-1 2:1\n0.5 1:2 2:1\n").unwrap();
+    fs::write(&model, "svm_type epsilon_svr\nkernel_type linear\nnr_class 2\ntotal_sv 2\nrho 0.5\nprobA 0.25\nSV\n1 1:1 \n-0.5 2:2 \n").unwrap();
+    let predict = |options: &[&str]| {
+        let output = Command::new(bin_path())
+            .args(options)
+            .args([&data, &model, &predictions])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            fs::read_to_string(&predictions).unwrap(),
+            "0.5\n-1.5\n0.5\n"
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+        predict(&["-b", "1"]),
+        "Prob. model for test data: target value = predicted value + z,\nz: Laplace distribution e^(-|z|/sigma)/(2sigma),sigma=0.25\nMean squared error = 0.166667 (regression)\nSquared correlation coefficient = 0.942308 (regression)\n"
+    );
+    assert_eq!(predict(&["-b", "1", "-q"]), "");
 }
 
 #[test]

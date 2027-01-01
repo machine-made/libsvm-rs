@@ -3,8 +3,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJ_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-RUST_TRAIN="${PROJ_ROOT}/target/release/svm-train-rs"
-RUST_PREDICT="${PROJ_ROOT}/target/release/svm-predict-rs"
+# cargo reads a relative CARGO_TARGET_DIR from the folder it runs in: the root.
+TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+[[ "${TARGET_DIR}" = /* ]] || TARGET_DIR="${PROJ_ROOT}/${TARGET_DIR}"
+RUST_TRAIN="${TARGET_DIR}/release/svm-train-rs"
+RUST_PREDICT="${TARGET_DIR}/release/svm-predict-rs"
 DATA_DIR="${PROJ_ROOT}/data"
 REF_DIR="${PROJ_ROOT}/reference"
 DIFF_REPORT="${REF_DIR}/diff_report.txt"
