@@ -279,7 +279,10 @@ def main() -> None:
                     )
                 finally:
                     text = json.dumps(report, indent=1) + "\n"
-                    (args.out / "samples.json").write_text(text)
+                    # A stop while it writes must not damage the runs so far.
+                    unfinished = args.out / "samples.json.part"
+                    unfinished.write_text(text)
+                    unfinished.replace(args.out / "samples.json")
             for op, samples in zip(("train", "predict"), runs, strict=True):
                 text = line(title, op, samples, args.base)
                 print(text, flush=True)

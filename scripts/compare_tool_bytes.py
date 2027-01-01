@@ -27,7 +27,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 C_DIR = ROOT / "vendor/libsvm"
 # The tools run in a temporary directory, so a relative target directory must not stay relative.
-RUST_DIR = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve() / "release"
+RUST_DIR = (
+    Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve() / "release"
+)
 # The step that writes each output file.
 WRITER = {"params": "scale -s", "model": "train", "predictions": "predict"}
 
@@ -71,7 +73,9 @@ def run(args: list[str], cwd: Path) -> tuple[int, bytes, bytes] | None:
     The wording of a fatal error may differ, so its standard error counts as empty.
     """
     try:
-        done = subprocess.run(args, cwd=cwd, capture_output=True, timeout=5, check=False)
+        done = subprocess.run(
+            args, cwd=cwd, capture_output=True, timeout=5, check=False
+        )
     except subprocess.TimeoutExpired:
         return None
     return done.returncode, done.stdout, b"" if done.returncode else done.stderr
@@ -83,7 +87,9 @@ def without_known_differences(c_text: bytes) -> bytes:
     C divides by zero for the squared correlation of constant values. C also returns probability
     0 for a normal row whose decision value equals the last density mark; its neighbours get 0.999.
     """
-    c_text = re.sub(rb"(?m)(correlation coefficient = )-?(?:nan|inf)\b", rb"\g<1>0", c_text)
+    c_text = re.sub(
+        rb"(?m)(correlation coefficient = )-?(?:nan|inf)\b", rb"\g<1>0", c_text
+    )
     if c_text.startswith(b"label normal outlier\n"):
         c_text = re.sub(rb"(?m)^1 0 1$", b"1 0.999 0.001", c_text)
     return c_text
@@ -102,8 +108,20 @@ def run_case(seed: int) -> tuple[list[str], bool]:
     probability = str(int(rng.random() < 0.3))
     gamma = repr(10.0 ** rng.uniform(-9, 1))
     train = ["-s", str(svm_type), "-t", str(kernel), "-g", gamma]
-    train += ["-c", repr(10.0 ** rng.uniform(-2, 1)), "-n", repr(rng.uniform(0.05, 0.4))]
-    train += ["-r", repr(rng.uniform(-1, 1)), "-b", probability, "-d", str(rng.randint(1, 4))]
+    train += [
+        "-c",
+        repr(10.0 ** rng.uniform(-2, 1)),
+        "-n",
+        repr(rng.uniform(0.05, 0.4)),
+    ]
+    train += [
+        "-r",
+        repr(rng.uniform(-1, 1)),
+        "-b",
+        probability,
+        "-d",
+        str(rng.randint(1, 4)),
+    ]
     if rng.random() < 0.3:
         train += ["-q"]
     if rng.random() < 0.2:
@@ -123,19 +141,34 @@ def run_case(seed: int) -> tuple[list[str], bool]:
             work = base / side
             work.mkdir()
             write_data(random.Random(seed), work / "data", svm_type, kernel)
-            tool = {t: str(directory / f"{t}{suffix}") for t in ("svm-scale", "svm-train", "svm-predict")}
+            tool = {
+                t: str(directory / f"{t}{suffix}")
+                for t in ("svm-scale", "svm-train", "svm-predict")
+            }
             steps = {
-                "scale -s": run([tool["svm-scale"], *scale, "-s", "params", "data"], work),
+                "scale -s": run(
+                    [tool["svm-scale"], *scale, "-s", "params", "data"], work
+                ),
                 "scale -r": run([tool["svm-scale"], "-r", "params", "data"], work),
                 "train": run([tool["svm-train"], *train, "data", "model"], work),
-                "cross-validation": run([tool["svm-train"], *train, "-v", "3", "data"], work),
+                "cross-validation": run(
+                    [tool["svm-train"], *train, "-v", "3", "data"], work
+                ),
             }
             # Both predictors read the C model, so an error of one writer stays in one step.
             model = base / "c" / "model"
             # The Rust loader refuses a model of NaN or infinity on purpose; C predicts from it.
             if model.exists() and not re.search(rb"nan|inf", model.read_bytes()):
                 steps["predict"] = run(
-                    [tool["svm-predict"], "-b", probability, "data", str(model), "predictions"], work
+                    [
+                        tool["svm-predict"],
+                        "-b",
+                        probability,
+                        "data",
+                        str(model),
+                        "predictions",
+                    ],
+                    work,
                 )
             # A failed C step leaves an empty file that the Rust tool does not create.
             files = {
@@ -144,24 +177,36 @@ def run_case(seed: int) -> tuple[list[str], bool]:
                 if p.name in ("params", "model", "predictions") and p.stat().st_size
             }
             outputs[side] = {**steps, **files}
-        late = {step for steps in outputs.values() for step, result in steps.items() if result is None}
+        late = {
+            step
+            for steps in outputs.values()
+            for step, result in steps.items()
+            if result is None
+        }
         for key in sorted(outputs["c"].keys() | outputs["rust"].keys()):
             # A late step says nothing, but the other steps of the case still count.
             if WRITER.get(key, key) in late:
                 continue
             c, rust = outputs["c"].get(key), outputs["rust"].get(key)
             if isinstance(c, bytes):
-                c, rust = without_nan_sign(without_known_differences(c)), without_nan_sign(rust or b"")
+                c, rust = (
+                    without_nan_sign(without_known_differences(c)),
+                    without_nan_sign(rust or b""),
+                )
             elif c is not None:
                 c = (c[0], without_nan_sign(without_known_differences(c[1])), c[2])
             if c != rust:
-                problems.append(f"seed {seed} {key}: train {' '.join(train)}\n  C    {c!r:.300}\n  Rust {rust!r:.300}")
+                problems.append(
+                    f"seed {seed} {key}: train {' '.join(train)}\n  C    {c!r:.300}\n  Rust {rust!r:.300}"
+                )
     return problems, not late
 
 
 def main() -> int:
     """Run the cases and return nonzero when any byte differs."""
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--cases", type=int, default=200)
     parser.add_argument("--seed", type=int, default=1, help="seed of the first case")
     parser.add_argument("--show", type=int, default=10, help="differences to print")

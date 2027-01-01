@@ -1,0 +1,5 @@
+# The `kani_proofs` modules hold proofs for the Kani checker. Normal tests
+# never compile them (they are behind `#[cfg(kani)]`), so no test can ever
+# catch a change there. The Kani job in `.github/workflows/heavy.yml` checks
+# these proofs. The mutation score therefore leaves them out.
+exclude_re = ["kani_proofs::"]

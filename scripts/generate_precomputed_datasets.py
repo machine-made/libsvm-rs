@@ -39,7 +39,9 @@ def parse_libsvm(path: Path) -> Tuple[List[float], List[Dict[int, float]]]:
                     idx = int(idx_s)
                     val = float(val_s)
                 except ValueError as exc:
-                    raise ValueError(f"{path}:{line_no}: invalid token '{tok}'") from exc
+                    raise ValueError(
+                        f"{path}:{line_no}: invalid token '{tok}'"
+                    ) from exc
                 feats[idx] = val
 
             labels.append(y)
@@ -59,7 +61,9 @@ def sparse_dot(a: Dict[int, float], b: Dict[int, float]) -> float:
     return total
 
 
-def write_precomputed(path: Path, labels: List[float], rows: List[Dict[int, float]]) -> None:
+def write_precomputed(
+    path: Path, labels: List[float], rows: List[Dict[int, float]]
+) -> None:
     n = len(rows)
     out_path = path.with_suffix(path.suffix + ".precomputed")
 

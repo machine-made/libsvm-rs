@@ -68,7 +68,9 @@ def gen_binary_sparse(spec: DatasetSpec) -> Tuple[List[float], List[Dict[int, fl
     return labels, rows
 
 
-def gen_multiclass_dense(spec: DatasetSpec) -> Tuple[List[float], List[Dict[int, float]]]:
+def gen_multiclass_dense(
+    spec: DatasetSpec,
+) -> Tuple[List[float], List[Dict[int, float]]]:
     rng = random.Random(spec.seed)
     n_classes = 3
     centroids: List[List[float]] = []
@@ -93,7 +95,9 @@ def gen_multiclass_dense(spec: DatasetSpec) -> Tuple[List[float], List[Dict[int,
     return labels, rows
 
 
-def gen_binary_imbalanced(spec: DatasetSpec) -> Tuple[List[float], List[Dict[int, float]]]:
+def gen_binary_imbalanced(
+    spec: DatasetSpec,
+) -> Tuple[List[float], List[Dict[int, float]]]:
     rng = random.Random(spec.seed)
     pos_count = max(8, int(spec.n_samples * 0.12))
     neg_count = spec.n_samples - pos_count
@@ -122,7 +126,9 @@ def gen_binary_imbalanced(spec: DatasetSpec) -> Tuple[List[float], List[Dict[int
     return labels, rows
 
 
-def gen_regression_sparse(spec: DatasetSpec) -> Tuple[List[float], List[Dict[int, float]]]:
+def gen_regression_sparse(
+    spec: DatasetSpec,
+) -> Tuple[List[float], List[Dict[int, float]]]:
     rng = random.Random(spec.seed)
     w = [rng.uniform(-2.0, 2.0) for _ in range(spec.n_features)]
     labels: List[float] = []
@@ -155,7 +161,9 @@ def gen_extreme_scale(spec: DatasetSpec) -> Tuple[List[float], List[Dict[int, fl
     return labels, rows
 
 
-def gen_oneclass_cluster(spec: DatasetSpec) -> Tuple[List[float], List[Dict[int, float]]]:
+def gen_oneclass_cluster(
+    spec: DatasetSpec,
+) -> Tuple[List[float], List[Dict[int, float]]]:
     rng = random.Random(spec.seed)
     labels: List[float] = []
     rows: List[Dict[int, float]] = []
@@ -193,7 +201,9 @@ def sparse_dot(a: Dict[int, float], b: Dict[int, float]) -> float:
     return total
 
 
-def write_precomputed(base_path: Path, labels: List[float], rows: List[Dict[int, float]]) -> Path:
+def write_precomputed(
+    base_path: Path, labels: List[float], rows: List[Dict[int, float]]
+) -> Path:
     n = len(rows)
     out_path = base_path.with_suffix(base_path.suffix + ".precomputed")
     kmat: List[List[float]] = [[0.0] * n for _ in range(n)]

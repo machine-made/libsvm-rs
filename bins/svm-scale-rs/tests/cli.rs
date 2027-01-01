@@ -22,8 +22,11 @@ fn workspace_root() -> PathBuf {
         .join("..")
 }
 
+/// A fresh copy of a file in `data`, so that a faulty tool can't damage the input of other tests.
 fn data_file(name: &str) -> PathBuf {
-    workspace_root().join("data").join(name)
+    let copy = unique_tmp_dir("data").join(name);
+    fs::copy(workspace_root().join("data").join(name), &copy).unwrap();
+    copy
 }
 
 fn unique_tmp_dir(tag: &str) -> PathBuf {
