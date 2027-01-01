@@ -178,6 +178,8 @@ fn probability_cross_validation_keeps_fold_order() {
             }
         }
     }
+    // The number records this crate's own predictions. It shows a change in the
+    // folds or their order; it is not a comparison with the C program.
     #[cfg(target_os = "linux")]
     assert_eq!(digest, 8_916_754_030_295_429_669);
     #[cfg(not(target_os = "linux"))]
