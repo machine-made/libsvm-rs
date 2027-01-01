@@ -10,7 +10,8 @@ members = [
 [workspace.package]
 version = "0.10.0"
 edition = "2024"
-rust-version = "1.88"
+# Always the latest stable Rust: raise it when a new one comes out.
+rust-version = "1.101"
 license = "BSD-3-Clause"
 repository = "https://github.com/machine-made/libsvm-rs"
 authors = ["Ricardo Frantz"]
@@ -42,7 +43,6 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
 
-# Read by Cargo 1.100 and later. An older Cargo prints one warning and ignores it.
 [workspace.lints.cargo]
 unused_dependencies = "deny"
 

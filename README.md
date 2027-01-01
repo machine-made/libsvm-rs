@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/machine-made/libsvm-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/machine-made/libsvm-rs/actions/workflows/ci.yml)
 [![Crates.io](https://img.shields.io/crates/v/libsvm-rs.svg)](https://crates.io/crates/libsvm-rs)
-[![MSRV](https://img.shields.io/badge/MSRV-1.88-blue.svg)](Cargo.toml)
+[![Minimum Rust: 1.101](https://img.shields.io/badge/minimum%20Rust-1.101-blue.svg)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
 [![Documentation](https://docs.rs/libsvm-rs/badge.svg)](https://docs.rs/libsvm-rs)
 
@@ -194,7 +194,9 @@ enable an optional feature:
 libsvm-rs = "0.10.0"
 ```
 
-MSRV is Rust `1.88` for all builds.
+The library and the tools support only the latest stable Rust, at the moment `1.101`. Run
+`rustup update stable` first. With an older Rust, `cargo add` picks the last release that
+supports it, such as 0.10.0 for Rust 1.85.
 
 ### CLI tools
 

@@ -14,7 +14,7 @@
 - Improved the speed of training and prediction for dense data, because the kernel loops make fewer checks; results stay the same in every bit
 - Improved the speed of `svm-predict-rs`, which now predicts with the new batch calls; cross-validation and probability training use them too
 - Improved the memory use of loaded rows, which no longer keep spare room
-- Changed the minimum Rust version from 1.85 to 1.88
+- Changed the minimum Rust version from 1.85 to 1.101. From now on only the latest stable Rust is supported, so update Rust before you update this crate. With an older Rust, stay on 0.10.0
 - Changed `svm_cross_validation` for a fold without training rows. It panics with the same message, but now before it draws random numbers. Calls after a caught panic therefore use other random numbers than before
 
 ## 0.10.0
