@@ -221,20 +221,21 @@ fn first_empty_training_fold(
         .position(|bounds| matches!(bounds, [begin, end] if end.checked_sub(*begin) == Some(rows)))
 }
 
+/// The rows in fold order, and the place where each fold starts.
+type Folds = (Vec<usize>, Vec<usize>);
+
+/// Share the rows among the folds. Returns `Err` with the first classification fold that holds
+/// every row, before it draws a random number.
 // The caller has checked row lengths and normalized the fold count.
 pub(crate) fn cross_validation_folds(
     labels: &[f64],
     param: &SvmParameter,
     nr_fold: usize,
-) -> Option<(Vec<usize>, Vec<usize>)> {
+) -> Option<Result<Folds, usize>> {
     let l = labels.len();
     let mut perm: Vec<usize> = (0..l).collect();
     let fold_start = if is_stratified_cv(param, nr_fold, l) {
         let grouped = group_classes(labels)?;
-        let mut index = grouped.perm;
-        for (&start, &count) in grouped.start.iter().zip(&grouped.count) {
-            shuffle_range(&mut index, start, count)?;
-        }
         let fold_count: Vec<usize> = (0..nr_fold)
             .map(|i| {
                 grouped.count.iter().try_fold(0usize, |total, &count| {
@@ -245,6 +246,13 @@ pub(crate) fn cross_validation_folds(
             })
             .collect::<Option<_>>()?;
         let starts = fold_starts(&fold_count)?;
+        if let Some(fold) = first_empty_training_fold(param, &starts, l) {
+            return Some(Err(fold));
+        }
+        let mut index = grouped.perm;
+        for (&start, &count) in grouped.start.iter().zip(&grouped.count) {
+            shuffle_range(&mut index, start, count)?;
+        }
         let mut offsets = vec![0usize; nr_fold];
         for (&start, &count) in grouped.start.iter().zip(&grouped.count) {
             for (i, offset) in offsets.iter_mut().enumerate() {
@@ -263,7 +271,6 @@ pub(crate) fn cross_validation_folds(
         }
         starts
     } else {
-        shuffle_range(&mut perm, 0, l)?;
         let counts: Vec<usize> = (0..nr_fold)
             .map(|i| {
                 let begin = i.checked_mul(l)?.checked_div(nr_fold)?;
@@ -271,9 +278,14 @@ pub(crate) fn cross_validation_folds(
                 end.checked_sub(begin)
             })
             .collect::<Option<_>>()?;
-        fold_starts(&counts)?
+        let starts = fold_starts(&counts)?;
+        if let Some(fold) = first_empty_training_fold(param, &starts, l) {
+            return Some(Err(fold));
+        }
+        shuffle_range(&mut perm, 0, l)?;
+        starts
     };
-    Some((perm, fold_start))
+    Some(Ok((perm, fold_start)))
 }
 
 /// Returns `None` for inconsistent inputs and `Some(Err(message))` for a classification
@@ -302,13 +314,15 @@ fn checked_cross_validation(
         ));
         nr_fold = l;
     }
-    let (perm, fold_start) = cross_validation_folds(&prob.labels, param, nr_fold)?;
-    if let Some(fold) = first_empty_training_fold(param, &fold_start, l) {
-        return Some(Err(format!(
-            "fold {} of {nr_fold} has no training rows; use more folds, up to one per row, or add more rows",
-            fold.checked_add(1)?
-        )));
-    }
+    let (perm, fold_start) = match cross_validation_folds(&prob.labels, param, nr_fold)? {
+        Ok(folds) => folds,
+        Err(fold) => {
+            return Some(Err(format!(
+                "fold {} of {nr_fold} has no training rows; use more folds, up to one per row, or add more rows",
+                fold.checked_add(1)?
+            )));
+        }
+    };
     let mut target = vec![0.0; l];
     #[cfg(feature = "rayon")]
     if !param.probability {

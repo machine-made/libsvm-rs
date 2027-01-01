@@ -13,6 +13,7 @@
 - Improved the speed of `svm-predict-rs`, which now predicts with the new batch calls; cross-validation and probability training use them too
 - Improved the memory use of loaded rows, which no longer keep spare room
 - Changed the minimum Rust version from 1.85 to 1.88
+- Changed `svm_cross_validation` for a fold without training rows. It panics with the same message, but now before it draws random numbers. Calls after a caught panic therefore use other random numbers than before
 
 ## 0.10.0
 

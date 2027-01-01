@@ -1231,7 +1231,6 @@ fn coefficient_row_count(nr_class: usize) -> Result<usize, SvmError> {
 }
 
 /// Validate the shared structural invariants required of a loaded/deserialized model.
-#[expect(clippy::too_many_lines, reason = "Keep the source loop in one place")]
 pub(crate) fn validate_model(model: &SvmModel) -> Result<(), SvmError> {
     if model.param.degree < 0 {
         return Err(SvmError::ModelFormatError(format!(
@@ -1262,6 +1261,12 @@ pub(crate) fn validate_model(model: &SvmModel) -> Result<(), SvmError> {
         )));
     }
 
+    validate_model_content(model)
+}
+
+/// Validate everything but the kernel parameters. A trained model can hold any value in a
+/// parameter that its kernel ignores, and a model file leaves that parameter out.
+pub(crate) fn validate_model_content(model: &SvmModel) -> Result<(), SvmError> {
     validate_model_header(
         model.param.svm_type,
         model.nr_class,

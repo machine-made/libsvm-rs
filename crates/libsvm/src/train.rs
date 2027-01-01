@@ -15,7 +15,7 @@
 use std::borrow::Cow;
 
 use crate::error::SvmError;
-use crate::io::validate_model;
+use crate::io::validate_model_content;
 use crate::qmatrix::{OneClassQ, SvcQ, SvrQ};
 use crate::solver::{SolutionInfo, Solver, SolverVariant};
 use crate::types::{
@@ -583,7 +583,8 @@ pub fn try_svm_train(problem: &SvmProblem, param: &SvmParameter) -> Result<SvmMo
             "nu-SVC found a margin of zero, so rho is {rho} and the model has no meaning; use C-SVC for this data"
         )));
     }
-    validate_model(&model)?;
+    // check_parameter has checked the parameters that the kernel uses.
+    validate_model_content(&model)?;
     Ok(model)
 }
 

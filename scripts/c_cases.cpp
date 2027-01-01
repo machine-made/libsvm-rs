@@ -59,7 +59,7 @@ static void run(const std::string &options, const std::vector<std::string> &line
     for (const std::string &line : lines) {
         std::istringstream fields(line);
         std::string field;
-        fields >> field;
+        if (!(fields >> field)) std::exit(1); // A blank line is not a row.
         labels.push_back(std::atof(field.c_str()));
         rows.emplace_back();
         while (fields >> field) {

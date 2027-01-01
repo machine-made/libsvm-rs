@@ -17,7 +17,7 @@
 
 use crate::batch::predict_rows;
 use crate::error::SvmError;
-use crate::io::validate_model;
+use crate::io::validate_model_content;
 use crate::kernel::k_function;
 use crate::probability::{multiclass_probability, predict_one_class_probability, sigmoid_predict};
 use crate::types::{SvmModel, SvmNode, SvmType};
@@ -573,7 +573,7 @@ pub fn predict_probability_batch<R: AsRef<[SvmNode]> + Sync>(
 
 /// Say why the arrays of a model do not fit together.
 fn model_error(model: &SvmModel) -> SvmError {
-    match validate_model(model) {
+    match validate_model_content(model) {
         Err(error) => error,
         Ok(()) => SvmError::ModelFormatError(
             "the model arrays do not fit together; load the model with load_model".into(),

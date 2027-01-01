@@ -47,10 +47,11 @@
 //! Loaders, model writers, the parameter builder, and parameter validation return `Result` with [`SvmError`].
 //! Training returns [`SvmModel`]; prediction returns values, with `Option` for probability metadata that may be absent.
 //! These entry points do not convert every invalid caller value into `Err`.
-//! Each of them has a counterpart that does, with the same results in every bit:
+//! Each of them has a counterpart that returns an error where it would panic, with the same results in every bit:
 //! [`train::try_svm_train`], [`cross_validation::try_svm_cross_validation`], [`predict::try_predict`],
 //! [`predict::try_predict_values`], [`predict::try_predict_probability`] and the three batch calls
 //! such as [`predict::try_predict_batch`].
+//! The training calls also check every row. The prediction calls check the model and the buffer, not the features of a row.
 //! Unequal label and instance lengths panic during training, with a message.
 //! One-class training ignores the labels and accepts any number of them.
 //! Prediction panics if a hand-built model has inconsistent arrays, including support-vector counts that disagree with its vectors.

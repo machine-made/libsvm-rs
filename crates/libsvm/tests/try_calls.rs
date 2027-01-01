@@ -132,6 +132,39 @@ fn training_and_prediction_have_the_bits_of_the_calls_that_panic() -> TestResult
     Ok(())
 }
 
+#[test]
+fn a_parameter_that_the_kernel_ignores_may_hold_any_value() -> TestResult {
+    let problem = three_classes();
+    let linear = SvmParameter {
+        kernel_type: KernelType::Linear,
+        degree: -1,
+        gamma: f64::NAN,
+        coef0: f64::INFINITY,
+        ..param(SvmType::CSvc)
+    };
+    let rbf = SvmParameter {
+        kernel_type: KernelType::Rbf,
+        gamma: 0.5,
+        ..linear.clone()
+    };
+    for param in [linear, rbf] {
+        let mut model = try_svm_train(&problem, &param)?;
+        assert_eq!(model.param.degree, -1);
+        assert_eq!(model.param.gamma.to_bits(), param.gamma.to_bits());
+        assert_eq!(model.param.coef0.to_bits(), param.coef0.to_bits());
+        let text = model_text(&model)?;
+        assert_eq!(text, model_text(&svm_train(&problem, &param))?);
+        load_model_from_reader(&text[..])?;
+        // The message names the real fault.
+        model.rho.clear();
+        assert_eq!(
+            message(try_predict_batch(&model, &problem.instances)),
+            "model format error: rho has 0 entries, expected 3 for svm_type c_svc"
+        );
+    }
+    Ok(())
+}
+
 /// The results of every call that draws random numbers, as text.
 fn random_results(use_try: bool) -> Result<String, Box<dyn Error>> {
     let problem = three_classes();
@@ -149,6 +182,22 @@ fn random_results(use_try: bool) -> Result<String, Box<dyn Error>> {
             wrong.instances.truncate(1);
             wrong.instances.push(row(&[(2, 1.0), (1, 1.0)]));
             assert!(try_svm_train(&wrong, &param).is_err());
+            if matches!(svm_type, SvmType::CSvc | SvmType::NuSvc) {
+                assert!(try_svm_cross_validation(&problem, &param, 1).is_err());
+                // One row of each class: the last of two folds holds every row.
+                let single = SvmProblem {
+                    labels: vec![1.0, 2.0, 3.0],
+                    instances: problem.instances.iter().take(3).cloned().collect(),
+                };
+                let param = SvmParameter {
+                    nu: 0.1,
+                    ..param.clone()
+                };
+                assert!(
+                    message(try_svm_cross_validation(&single, &param, 2))
+                        .contains("fold 2 of 2 has no training rows")
+                );
+            }
             (
                 try_svm_cross_validation(&problem, &param, 3)?,
                 try_svm_train(&problem, &param)?,
@@ -395,7 +444,8 @@ fn prediction_names_the_fault_of_the_model() -> TestResult {
     no_coefficients.sv_coef.pop();
     let mut no_labels = trained.clone();
     no_labels.label.clear();
-    // This class count asks for more memory than any computer has.
+    // This class count asks for more memory than any computer has. With 32 bits, the number of
+    // class pairs is too large for `usize`.
     let mut huge = trained.clone();
     huge.nr_class = 1 << 31;
     for (model, expected) in [
@@ -407,7 +457,11 @@ fn prediction_names_the_fault_of_the_model() -> TestResult {
         ),
         (
             &huge,
-            "rho has 3 entries, expected 2305843008139952128 for svm_type c_svc",
+            if cfg!(target_pointer_width = "64") {
+                "rho has 3 entries, expected 2305843008139952128 for svm_type c_svc"
+            } else {
+                "class pair count overflow; set nr_class to a smaller value"
+            },
         ),
     ] {
         let expected = format!("model format error: {expected}");
