@@ -36,7 +36,8 @@
 //! Supply one label per instance, with sparse feature indices in ascending order.
 //! Classification labels are integers; class grouping converts them to `i32`, as LIBSVM does.
 //! Call [`check_parameter`] before training to check parameters, problem lengths, and class feasibility.
-//! This check does not validate every sparse feature row; the text loaders check their format.
+//! This check does not validate every sparse feature row; the text loaders check their format,
+//! and [`train::try_svm_train`] checks each row before it trains.
 //! Training and prediction require consistent model arrays and buffers, as their panic sections describe.
 //! Precomputed kernels require the sample serial and row layout described by [`check_parameter`] and [`io::load_model`].
 //! Public structs and enums stay exhaustive; adding a public field or enum variant requires a major-version change.
@@ -46,6 +47,11 @@
 //! Loaders, model writers, the parameter builder, and parameter validation return `Result` with [`SvmError`].
 //! Training returns [`SvmModel`]; prediction returns values, with `Option` for probability metadata that may be absent.
 //! These entry points do not convert every invalid caller value into `Err`.
+//! Each of them has a counterpart that returns an error where it would panic, with the same results in every bit:
+//! [`train::try_svm_train`], [`cross_validation::try_svm_cross_validation`], [`predict::try_predict`],
+//! [`predict::try_predict_values`], [`predict::try_predict_probability`] and the three batch calls
+//! such as [`predict::try_predict_batch`].
+//! The training calls also check every row. The prediction calls check the model and the buffer, not the features of a row.
 //! Unequal label and instance lengths panic during training, with a message.
 //! One-class training ignores the labels and accepts any number of them.
 //! Prediction panics if a hand-built model has inconsistent arrays, including support-vector counts that disagree with its vectors.
