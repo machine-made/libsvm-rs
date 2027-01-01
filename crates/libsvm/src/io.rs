@@ -1230,34 +1230,36 @@ fn coefficient_row_count(nr_class: usize) -> Result<usize, SvmError> {
     })
 }
 
-/// Validate the shared structural invariants required of a loaded/deserialized model.
+/// Validate the shared structural invariants required of a loaded/deserialized model. A kernel
+/// parameter counts only when the kernel uses it, as in [`crate::SvmParameter::validate`].
 pub(crate) fn validate_model(model: &SvmModel) -> Result<(), SvmError> {
-    if model.param.degree < 0 {
+    let param = &model.param;
+    let uses_degree = param.kernel_type == KernelType::Polynomial;
+    let uses_coef0 = uses_degree || param.kernel_type == KernelType::Sigmoid;
+    let uses_gamma = uses_coef0 || param.kernel_type == KernelType::Rbf;
+
+    if uses_degree && param.degree < 0 {
         return Err(SvmError::ModelFormatError(format!(
             "degree must be >= 0, got {}",
-            model.param.degree
+            param.degree
         )));
     }
-    if !model.param.gamma.is_finite() {
+    if uses_gamma && !param.gamma.is_finite() {
         return Err(SvmError::ModelFormatError(format!(
             "gamma must be finite, got {}",
-            model.param.gamma
+            param.gamma
         )));
     }
-    if matches!(
-        model.param.kernel_type,
-        KernelType::Polynomial | KernelType::Rbf | KernelType::Sigmoid
-    ) && model.param.gamma < 0.0
-    {
+    if uses_gamma && param.gamma < 0.0 {
         return Err(SvmError::ModelFormatError(format!(
             "gamma must be >= 0, got {}",
-            model.param.gamma
+            param.gamma
         )));
     }
-    if !model.param.coef0.is_finite() {
+    if uses_coef0 && !param.coef0.is_finite() {
         return Err(SvmError::ModelFormatError(format!(
             "coef0 must be finite, got {}",
-            model.param.coef0
+            param.coef0
         )));
     }
 
@@ -1648,6 +1650,75 @@ mod tests {
             validate_model(&model),
             Err(SvmError::ModelFormatError(_))
         ));
+    }
+
+    #[test]
+    fn validate_model_checks_only_the_parameters_that_the_kernel_uses() {
+        let mut model = load_model(&data_dir().join("heart_scale.model")).unwrap();
+        // Kernel, then whether it uses degree, gamma and coef0.
+        let kernels = [
+            (KernelType::Linear, [false, false, false]),
+            (KernelType::Polynomial, [true, true, true]),
+            (KernelType::Rbf, [false, true, false]),
+            (KernelType::Sigmoid, [false, true, true]),
+        ];
+        for (kernel_type, [degree, gamma, coef0]) in kernels {
+            let good = SvmParameter {
+                kernel_type,
+                gamma: 0.5,
+                ..SvmParameter::default()
+            };
+            let bad = [
+                (
+                    degree,
+                    "degree must be >= 0",
+                    SvmParameter {
+                        degree: -1,
+                        ..good.clone()
+                    },
+                ),
+                (
+                    gamma,
+                    "gamma must be finite",
+                    SvmParameter {
+                        gamma: f64::NAN,
+                        ..good.clone()
+                    },
+                ),
+                (
+                    gamma,
+                    "gamma must be >= 0",
+                    SvmParameter {
+                        gamma: -1.0,
+                        ..good.clone()
+                    },
+                ),
+                (
+                    coef0,
+                    "coef0 must be finite",
+                    SvmParameter {
+                        coef0: f64::INFINITY,
+                        ..good.clone()
+                    },
+                ),
+            ];
+            for (used, text, param) in bad {
+                model.param = param;
+                match validate_model(&model) {
+                    Ok(()) => assert!(!used, "{kernel_type:?} accepts: {text}"),
+                    Err(error) => {
+                        assert!(used, "{kernel_type:?}: {error}");
+                        assert!(error.to_string().contains(text), "{kernel_type:?}: {error}");
+                    }
+                }
+            }
+            model.param = SvmParameter {
+                degree: 0,
+                gamma: 0.0,
+                ..good
+            };
+            assert!(validate_model(&model).is_ok(), "{kernel_type:?}");
+        }
     }
 
     #[test]

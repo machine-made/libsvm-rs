@@ -115,3 +115,16 @@ fn svr_roundtrips_through_json() {
     };
     assert_json_roundtrip(&svm_train(&problem, &param));
 }
+
+#[test]
+fn model_with_an_odd_parameter_that_its_kernel_ignores_roundtrips_through_json() {
+    let problem = load_problem(&data_dir().join("heart_scale")).unwrap();
+    let param = SvmParameter {
+        kernel_type: KernelType::Linear,
+        degree: -1,
+        gamma: -1.0,
+        ..SvmParameter::default()
+    };
+    param.validate().unwrap();
+    assert_json_roundtrip(&svm_train(&problem, &param));
+}
