@@ -60,34 +60,9 @@ PY
 
 IFS=$'\t' read -r UPSTREAM_URL UPSTREAM_TAG UPSTREAM_TAG_OBJECT UPSTREAM_COMMIT LOCKED_VERSION RELEASE_DATE <<< "${LOCK_TSV}"
 
-if [[ -d "${SRC_DIR}/.git" ]]; then
-    git -C "${SRC_DIR}" fetch --tags --force origin
-else
-    git clone "${UPSTREAM_URL}" "${SRC_DIR}"
-fi
-
-git -C "${SRC_DIR}" fetch --tags --force origin
-git -C "${SRC_DIR}" checkout --detach "${UPSTREAM_COMMIT}"
-
-HEAD_COMMIT="$(git -C "${SRC_DIR}" rev-parse HEAD)"
-if [[ "${HEAD_COMMIT}" != "${UPSTREAM_COMMIT}" ]]; then
-    echo "ERROR: checked-out commit ${HEAD_COMMIT} does not match locked ${UPSTREAM_COMMIT}" >&2
-    exit 1
-fi
-
-TAG_COMMIT="$(git -C "${SRC_DIR}" rev-list -n 1 "${UPSTREAM_TAG}")"
-if [[ "${TAG_COMMIT}" != "${UPSTREAM_COMMIT}" ]]; then
-    echo "ERROR: local tag ${UPSTREAM_TAG} points to ${TAG_COMMIT}, expected ${UPSTREAM_COMMIT}" >&2
-    exit 1
-fi
-
-if [[ -n "${UPSTREAM_TAG_OBJECT}" ]]; then
-    TAG_OBJECT="$(git -C "${SRC_DIR}" rev-parse "${UPSTREAM_TAG}")"
-    if [[ "${TAG_OBJECT}" != "${UPSTREAM_TAG_OBJECT}" ]]; then
-        echo "ERROR: local tag object ${UPSTREAM_TAG} is ${TAG_OBJECT}, expected ${UPSTREAM_TAG_OBJECT}" >&2
-        exit 1
-    fi
-fi
+# Build the files of vendor/libsvm. This stops unless they equal the locked commit,
+# and it writes exactly the content that it proved. No download is needed.
+python3 "${SCRIPT_DIR}/reference_source.py" copy "${PROJ_ROOT}/vendor/libsvm" "${SRC_DIR}"
 
 VENDOR_VERSION="$(
     grep -E '^#define LIBSVM_VERSION[[:space:]]+[0-9]+' "${SRC_DIR}/svm.h" \

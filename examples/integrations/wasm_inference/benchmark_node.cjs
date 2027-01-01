@@ -5,7 +5,7 @@ const path = require("node:path");
 
 function usageAndExit() {
   console.error(
-    "Usage: node benchmark_node.cjs <pkg_js> <train_file> <test_file> <warmup> <runs>"
+    "Usage: node benchmark_node.cjs <pkg_js> <train_file> <test_file> <warmup> <runs>",
   );
   process.exit(2);
 }
@@ -27,5 +27,10 @@ if (!Number.isFinite(warmup) || !Number.isFinite(runs)) {
 }
 
 const wasm = require(pkgPath);
-const payload = wasm.benchmark_from_libsvm_text(trainText, testText, warmup, runs);
+const payload = wasm.benchmark_from_libsvm_text(
+  trainText,
+  testText,
+  warmup,
+  runs,
+);
 console.log(payload);

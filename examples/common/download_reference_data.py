@@ -74,7 +74,9 @@ def expand_dataset_args(values: Iterable[str]) -> List[str]:
             continue
         if v not in DATASETS:
             valid = sorted(list(DATASETS.keys()) + list(options.keys()) + ["all"])
-            raise SystemExit(f"Unknown dataset/option '{v}'. Valid values: {', '.join(valid)}")
+            raise SystemExit(
+                f"Unknown dataset/option '{v}'. Valid values: {', '.join(valid)}"
+            )
         if v not in chosen:
             chosen.append(v)
     return chosen
