@@ -21,7 +21,7 @@ LOCK_CHECK = ROOT / "scripts" / "check_libsvm_reference_lock.sh"
 LOCK = ROOT / "reference" / "libsvm_upstream_lock.json"
 RECORD = ROOT / "reference" / "libsvm_upstream_objects.json"
 VENDOR = ROOT / "vendor" / "libsvm"
-PRODUCTS = ("svm.o", "svm-predict", "svm-scale", "svm-train")
+PRODUCTS = ("libsvm.so.4", "svm.o", "svm-predict", "svm-scale", "svm-train")
 
 
 class ReferenceSourceTests(unittest.TestCase):
