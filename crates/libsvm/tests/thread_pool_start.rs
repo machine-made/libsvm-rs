@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! With the `rayon` feature, a small training without probabilities leaves the global
 //! thread pool to the application. The folds of a cross-validation and of the
-//! probabilities start it.
+//! probabilities start it, but a cross-validation with probabilities runs its folds in turn: see
+//! `thread_pool_probability_folds.rs`.
 //!
 //! This file has one test, because the pool belongs to the whole process.
 
