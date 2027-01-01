@@ -138,6 +138,8 @@ fn evaluate_fold(
 /// That happens with one fold, and when every class has one row and `nr_fold` is below
 /// the row count. The message names the fold: `fold 2 of 2 has no training rows; use
 /// more folds, up to one per row, or add more rows`.
+///
+/// [`try_svm_cross_validation`] returns an error instead.
 pub fn svm_cross_validation(prob: &SvmProblem, param: &SvmParameter, nr_fold: usize) -> Vec<f64> {
     let targets = checked_cross_validation(prob, param, nr_fold);
     #[expect(

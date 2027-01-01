@@ -453,6 +453,8 @@ fn count_nonzero(nonzero: &[bool], start: usize, len: usize) -> Option<usize> {
 /// Panics for empty classification input, unequal label and instance lengths, overflowing counts,
 /// solver rows above 2^53, or inconsistent internal class offsets.
 /// One-class training ignores the labels and accepts any number of them.
+///
+/// [`try_svm_train`] returns an error instead.
 #[must_use]
 pub fn svm_train(problem: &SvmProblem, param: &SvmParameter) -> SvmModel {
     // Compute effective gamma if zero

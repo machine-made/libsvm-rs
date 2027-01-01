@@ -34,6 +34,8 @@ use crate::types::{SvmModel, SvmNode, SvmType};
 ///
 /// Panics if model arrays are inconsistent, class counts overflow, or the decision buffer is too short.
 ///
+/// [`try_predict_values`] returns an error instead.
+///
 /// # Example
 ///
 /// ```
@@ -214,6 +216,8 @@ pub(crate) fn decide<const N: usize>(
 /// # Panics
 ///
 /// Panics if model arrays are inconsistent or class pair counts overflow.
+///
+/// [`try_predict`] returns an error instead.
 #[must_use]
 pub fn predict(model: &SvmModel, x: &[SvmNode]) -> f64 {
     let value = checked_predict(model, x);
@@ -262,6 +266,8 @@ fn checked_predict(model: &SvmModel, x: &[SvmNode]) -> Option<f64> {
 /// # Panics
 ///
 /// Panics if a probability model has inconsistent arrays or class pair counts overflow.
+///
+/// [`try_predict_probability`] returns an error instead.
 ///
 /// # Example
 ///
@@ -449,6 +455,8 @@ fn pair_probabilities(model: &SvmModel, dec_values: &[f64]) -> Option<(f64, Vec<
 ///
 /// Panics if model arrays are inconsistent or class pair counts overflow. Zero rows never panic.
 ///
+/// [`try_predict_batch`] returns an error instead.
+///
 /// # Example
 ///
 /// ```
@@ -484,6 +492,8 @@ pub fn predict_batch<R: AsRef<[SvmNode]> + Sync>(model: &SvmModel, rows: &[R]) -
 /// # Panics
 ///
 /// Panics if model arrays are inconsistent or class pair counts overflow. Zero rows never panic.
+///
+/// [`try_predict_values_batch`] returns an error instead.
 ///
 /// # Example
 ///
@@ -523,6 +533,8 @@ pub fn predict_values_batch<R: AsRef<[SvmNode]> + Sync>(
 ///
 /// Panics if a probability model has inconsistent arrays or class pair counts overflow. Zero rows
 /// never panic.
+///
+/// [`try_predict_probability_batch`] returns an error instead.
 ///
 /// # Example
 ///
