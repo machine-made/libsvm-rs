@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 //! With the `rayon` feature, training on several threads gives the same model, bit for bit.
 
 #![cfg(feature = "rayon")]

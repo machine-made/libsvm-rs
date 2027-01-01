@@ -10,6 +10,7 @@
 - Fixed `SvcQ` and `OneClassQ` returning zeros for a column after a caught panic in `get_q`. A length above the number of rows causes such a panic. The next call now computes the column again
 - Fixed the memory limit of `Cache` after a request for a column longer than the whole limit; the limit grew, and the cache then kept too many columns. The limit now also covers the spare room of a column that grows
 - Fixed the one-class probability when the decision value is not a number, which very large feature values can cause; it is now `0`, as in C. It was `0.999`, although the label says outlier
+- Fixed deserializing a model with the `serde` feature when a kernel parameter that its kernel ignores has an odd value, such as a `degree` of -1 with a linear kernel; such a model trains, saves and loads as a model file, and it now deserializes too
 - Improved the speed of training and prediction for dense data, because the kernel loops make fewer checks; results stay the same in every bit
 - Improved the speed of `svm-predict-rs`, which now predicts with the new batch calls; cross-validation and probability training use them too
 - Improved the memory use of loaded rows, which no longer keep spare room
